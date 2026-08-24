@@ -1,0 +1,125 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-grounding-retrieval
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-grounding-retrieval" />.
+      Section:     inbound
+      Requires:    demo-role-authorization must run first so that demoBaseSearchFilter exists.
+
+      Purpose
+        Retrieve the grounding material for a language model call, using the same authorization
+        rules that the Document Search API enforces. This is the retrieval half of the retrieval
+        augmented generation flow, kept in one place so that both assistant operations share one
+        implementation and one authorization decision.
+
+      Inputs, set by the calling operation policy before the fragment is included
+        demoGroundingQuery      Free text used to retrieve candidate documents.
+        demoGroundingTop        Maximum documents to retrieve. Clamped to 1 through 10.
+        demoGroundingProductId  Optional product identifier that narrows retrieval.
+
+      Outputs
+        demoGroundingDocs      JSON array of the documents the caller is authorized to see.
+        demoGroundingContext   Bounded plain text context assembled from those documents.
+        demoGroundingFilter    The exact OData filter that was sent to Azure AI Search.
+        demoGroundingStatus    Status code returned by Azure AI Search.
+
+      Security notes
+        1. The gateway requests a short lived token for the Azure AI Search audience with its own
+           system assigned managed identity. No key, connection string, or caller token is used.
+        2. The filter is composed from validated claims only. A caller cannot influence it.
+        3. Retrieved content is bounded before it can reach a model, both per document and in
+           total, so an oversized record set cannot inflate a prompt.
+  -->
+  <authentication-managed-identity
+      resource="https://search.azure.com"
+      output-token-variable-name="demoSearchToken"
+      ignore-error="false" />
+  <set-variable name="demoGroundingFilter" value='@{
+      var quote = "&apos;";
+      var clauses = new System.Collections.Generic.List&lt;string&gt;();
+      clauses.Add((string)context.Variables["demoBaseSearchFilter"]);
+      var productId = context.Variables.ContainsKey("demoGroundingProductId") ? (string)context.Variables["demoGroundingProductId"] : string.Empty;
+      if (!string.IsNullOrWhiteSpace(productId)) {
+          clauses.Add("productId eq " + quote + productId.Replace(quote, quote + quote) + quote);
+      }
+      return string.Join(" and ", clauses);
+  }' />
+  <send-request mode="new" response-variable-name="demoGroundingResponse" timeout="20" ignore-error="true">
+    <set-url>{{demo-search-endpoint}}/indexes/{{demo-search-index-name}}/docs/search?api-version={{demo-search-api-version}}</set-url>
+    <set-method>POST</set-method>
+    <set-header name="Content-Type" exists-action="override">
+      <value>application/json</value>
+    </set-header>
+    <set-header name="Accept" exists-action="override">
+      <value>application/json</value>
+    </set-header>
+    <set-header name="Authorization" exists-action="override">
+      <value>@("Bearer " + (string)context.Variables["demoSearchToken"])</value>
+    </set-header>
+    <set-body>@{
+        var top = context.Variables.ContainsKey("demoGroundingTop") ? (int)context.Variables["demoGroundingTop"] : 5;
+        if (top &lt; 1) { top = 1; }
+        if (top &gt; 10) { top = 10; }
+        var searchBody = new JObject();
+        searchBody["search"] = (string)context.Variables["demoGroundingQuery"];
+        searchBody["searchMode"] = "any";
+        searchBody["filter"] = (string)context.Variables["demoGroundingFilter"];
+        searchBody["top"] = top;
+        searchBody["count"] = true;
+        searchBody["queryType"] = "simple";
+        searchBody["scoringProfile"] = "{{demo-search-scoring-profile}}";
+        searchBody["select"] = "documentId,productId,productName,title,documentType,excerpt,classification,accessLevel";
+        return searchBody.ToString(Newtonsoft.Json.Formatting.None);
+    }</set-body>
+  </send-request>
+  <set-variable name="demoGroundingStatus" value='@(((IResponse)context.Variables["demoGroundingResponse"]).StatusCode)' />
+  <set-variable name="demoGroundingDocs" value='@{
+      var docs = new JArray();
+      var status = (int)context.Variables["demoGroundingStatus"];
+      if (status != 200) { return docs.ToString(Newtonsoft.Json.Formatting.None); }
+
+      var response = (IResponse)context.Variables["demoGroundingResponse"];
+      var raw = response.Body.As&lt;JObject&gt;(true);
+      var results = raw["value"] as JArray;
+      if (results == null) { return docs.ToString(Newtonsoft.Json.Formatting.None); }
+
+      var maxLevel = (int)context.Variables["demoMaxAccessLevel"];
+      foreach (var item in results) {
+          var doc = (JObject)item;
+          var level = doc["accessLevel"] != null ? (int)doc["accessLevel"] : 99;
+          if (level &gt; maxLevel) { continue; }
+
+          var excerpt = doc["excerpt"] != null ? (string)doc["excerpt"] : string.Empty;
+          if (excerpt.Length &gt; 600) { excerpt = excerpt.Substring(0, 600); }
+
+          var trimmed = new JObject();
+          trimmed["documentId"] = doc["documentId"];
+          trimmed["productId"] = doc["productId"];
+          trimmed["productName"] = doc["productName"];
+          trimmed["title"] = doc["title"];
+          trimmed["documentType"] = doc["documentType"];
+          trimmed["classification"] = doc["classification"];
+          trimmed["excerpt"] = excerpt;
+          trimmed["score"] = doc["@search.score"];
+          docs.Add(trimmed);
+      }
+      return docs.ToString(Newtonsoft.Json.Formatting.None);
+  }' />
+  <set-variable name="demoGroundingContext" value='@{
+      var docs = JArray.Parse((string)context.Variables["demoGroundingDocs"]);
+      var maxTotal = int.Parse("{{demo-grounding-max-characters}}");
+      var builder = new System.Text.StringBuilder();
+      foreach (var item in docs) {
+          var doc = (JObject)item;
+          var block = "[" + (string)doc["documentId"] + "] product " + (string)doc["productId"]
+              + " | " + (string)doc["title"]
+              + " | classification " + (string)doc["classification"]
+              + " | " + (string)doc["excerpt"] + "\n";
+          if (builder.Length + block.Length &gt; maxTotal) { break; }
+          builder.Append(block);
+      }
+      return builder.ToString();
+  }' />
+</fragment>

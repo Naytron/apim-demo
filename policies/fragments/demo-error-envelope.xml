@@ -1,0 +1,150 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-error-envelope
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-error-envelope" />.
+      Section:     on-error
+
+      Purpose
+        Replace every gateway or backend failure with one standardized, safe error envelope that
+        matches the ErrorResponse schema published in the OpenAPI contracts. Backend error text,
+        stack detail, upstream host names, prompts, and record bodies are never returned.
+        The caller receives a stable machine readable code, a neutral message, and the
+        correlation identifier needed to locate the request in Log Analytics.
+
+      Contract headers restored on the error path
+        WWW-Authenticate    Declared by the 401 response in every contract.
+        X-Demo-Caller-Role  Declared by the 403 response in every contract.
+        X-RateLimit-Reset   Declared by the 429 response in every contract. rate-limit-by-key
+                            emits the limit, the remaining count, and Retry-After, but has no
+                            attribute for a reset header, so it is derived from Retry-After here.
+        X-Demo-Safety       Declared by the 400 response of the AI Assistant contract.
+        X-Demo-Denial-Reason Declared by the 403 response of the AI Assistant contract.
+  -->
+  <set-variable name="demoErrorStatus" value='@{
+      var status = context.Response != null ? context.Response.StatusCode : 500;
+      if (status &lt; 400) { status = 500; }
+      return status;
+  }' />
+  <set-variable name="demoErrorCode" value='@{
+      var status = (int)context.Variables["demoErrorStatus"];
+      var source = context.LastError != null &amp;&amp; context.LastError.Source != null
+          ? context.LastError.Source.ToLowerInvariant()
+          : string.Empty;
+      var reason = context.LastError != null &amp;&amp; context.LastError.Reason != null
+          ? context.LastError.Reason.ToLowerInvariant()
+          : string.Empty;
+      var hasBearer = context.Request.Headers.ContainsKey("Authorization");
+
+      if (source.Contains("content-safety")) { return "content_safety_blocked"; }
+      if (source.Contains("token-limit")) { return "token_limit_exceeded"; }
+
+      switch (status) {
+          case 400: return reason.Contains("json") || reason.Contains("body") ? "invalid_request" : "validation_failed";
+          case 401:
+              if (reason.Contains("subscription") || reason.Contains("key")) { return "missing_subscription_key"; }
+              return hasBearer ? "invalid_token" : "missing_token";
+          case 403: return "insufficient_role";
+          case 404: return "not_found";
+          case 413: return "validation_failed";
+          case 429: return "rate_limit_exceeded";
+          default: return "backend_unavailable";
+      }
+  }' />
+  <set-variable name="demoErrorMessage" value='@{
+      var code = (string)context.Variables["demoErrorCode"];
+      switch (code) {
+          case "validation_failed": return "The request did not satisfy the published contract. Correct the request and try again.";
+          case "invalid_request": return "The request body could not be read as the declared content type.";
+          case "missing_token": return "A Microsoft Entra access token is required for this operation.";
+          case "invalid_token": return "The supplied Microsoft Entra access token was not valid for this API.";
+          case "missing_subscription_key": return "An API Management subscription key is required for this operation.";
+          case "insufficient_role": return "The validated caller role is not permitted to perform this operation.";
+          case "rate_limit_exceeded": return "The call rate limit for this subscription was exceeded. Retry after the interval in the response headers.";
+          case "token_limit_exceeded": return "The language model token budget for this subscription was exceeded.";
+          case "content_safety_blocked": return "The request was blocked by the configured content safety checks.";
+          case "not_found": return "No synthetic demonstration record matches the supplied identifier.";
+          default: return "The request could not be completed. No backend detail is returned by design.";
+      }
+  }' />
+  <set-status code='@((int)context.Variables["demoErrorStatus"])' reason='@((string)context.Variables["demoErrorCode"])' />
+  <set-header name="Content-Type" exists-action="override">
+    <value>application/json</value>
+  </set-header>
+  <set-header name="X-Correlation-Id" exists-action="override">
+    <value>@(context.Variables.ContainsKey("demoCorrelationId") ? (string)context.Variables["demoCorrelationId"] : context.RequestId.ToString())</value>
+  </set-header>
+  <set-header name="X-Content-Type-Options" exists-action="override">
+    <value>nosniff</value>
+  </set-header>
+  <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+    <value>true</value>
+  </set-header>
+  <choose>
+    <when condition='@(context.Variables.ContainsKey("demoCallerRole") &amp;&amp; !string.IsNullOrEmpty((string)context.Variables["demoCallerRole"]))'>
+      <!--
+          Emitted only when a role was actually resolved. The 403 responses in apis\ declare this
+          header with the RoleName enumeration, and that enumeration has no value for a request
+          that failed before authorization ran, so nothing is emitted in that case.
+      -->
+      <set-header name="X-Demo-Caller-Role" exists-action="override">
+        <value>@((string)context.Variables["demoCallerRole"])</value>
+      </set-header>
+    </when>
+  </choose>
+  <choose>
+    <when condition='@((int)context.Variables["demoErrorStatus"] == 401)'>
+      <set-header name="WWW-Authenticate" exists-action="override">
+        <value>@("Bearer realm=\"" + context.Deployment.ServiceName + "\", error=\"" + (string)context.Variables["demoErrorCode"] + "\"")</value>
+      </set-header>
+    </when>
+  </choose>
+  <choose>
+    <when condition='@((int)context.Variables["demoErrorStatus"] == 429)'>
+      <set-header name="X-RateLimit-Reset" exists-action="override">
+        <value>@{
+            var retryAfter = context.Response != null
+                ? context.Response.Headers.GetValueOrDefault("Retry-After", string.Empty)
+                : string.Empty;
+            int retrySeconds;
+            return int.TryParse(retryAfter, out retrySeconds) ? retrySeconds.ToString() : "0";
+        }</value>
+      </set-header>
+    </when>
+  </choose>
+  <choose>
+    <when condition='@((string)context.Variables["demoErrorCode"] == "content_safety_blocked")'>
+      <set-header name="X-Demo-Safety" exists-action="override">
+        <value>blocked</value>
+      </set-header>
+    </when>
+  </choose>
+  <set-header name="Server" exists-action="delete" />
+  <set-header name="X-Powered-By" exists-action="delete" />
+  <set-body>@{
+      var correlationId = context.Variables.ContainsKey("demoCorrelationId")
+          ? (string)context.Variables["demoCorrelationId"]
+          : context.RequestId.ToString();
+
+      var error = new JObject();
+      error["code"] = (string)context.Variables["demoErrorCode"];
+      error["message"] = (string)context.Variables["demoErrorMessage"];
+      error["target"] = context.Operation != null ? context.Operation.Id : context.Api.Name;
+      error["correlationId"] = correlationId;
+      error["syntheticData"] = true;
+
+      var retryAfter = context.Response != null
+          ? context.Response.Headers.GetValueOrDefault("Retry-After", string.Empty)
+          : string.Empty;
+      int retrySeconds;
+      if (int.TryParse(retryAfter, out retrySeconds)) {
+          error["retryAfterSeconds"] = retrySeconds;
+      }
+
+      var envelope = new JObject();
+      envelope["error"] = error;
+      return envelope.ToString(Newtonsoft.Json.Formatting.None);
+  }</set-body>
+</fragment>

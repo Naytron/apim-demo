@@ -1,0 +1,36 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-telemetry-redaction
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-telemetry-redaction" />.
+      Section:     inbound
+
+      Purpose
+        Emit the metadata that the monitoring workbook and the Log Analytics queries need, and
+        state the logging boundary explicitly in the policy itself.
+
+      Logging boundary enforced by this package
+        1. The Application Insights diagnostic for this service sets frontend and backend request
+           and response body byte counts to zero, so no request or response body is captured.
+        2. Only an allow list of non sensitive headers is captured. Authorization,
+           Ocp-Apim-Subscription-Key, and Cookie are never captured.
+        3. This fragment emits identifiers, the resolved role, and decision metadata only. It
+           never emits prompt text, model completion text, product document text, query text,
+           or any request body value.
+        4. Large language model token counts reach Application Insights through the
+           llm-emit-token-metric policy, which reports counts, not content.
+  -->
+  <trace source="apim-demo" severity="information">
+    <message>@("Gateway request accepted. Metadata only. No request or response body is recorded by this policy.")</message>
+    <metadata name="correlationId" value='@(context.Variables.ContainsKey("demoCorrelationId") ? (string)context.Variables["demoCorrelationId"] : context.RequestId.ToString())' />
+    <metadata name="apiId" value='@(context.Api != null ? context.Api.Id : "unknown")' />
+    <metadata name="apiRevision" value='@(context.Api != null &amp;&amp; context.Api.Revision != null ? context.Api.Revision : "1")' />
+    <metadata name="operationId" value='@(context.Operation != null ? context.Operation.Id : "unknown")' />
+    <metadata name="productId" value='@(context.Product != null ? context.Product.Id : "none")' />
+    <metadata name="callerRole" value='@(context.Variables.ContainsKey("demoCallerRole") ? (string)context.Variables["demoCallerRole"] : "anonymous")' />
+    <metadata name="maxAccessLevel" value='@(context.Variables.ContainsKey("demoMaxAccessLevel") ? ((int)context.Variables["demoMaxAccessLevel"]).ToString() : "0")' />
+    <metadata name="syntheticData" value="true" />
+  </trace>
+</fragment>

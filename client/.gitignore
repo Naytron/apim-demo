@@ -1,0 +1,4 @@
+# Generated local environment for the REST Client collection. Never commit these.
+.env
+demo.local.env
+*.local.env

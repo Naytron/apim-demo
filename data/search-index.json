@@ -1,0 +1,81 @@
+{
+  "name": "demo-product-documents",
+  "defaultScoringProfile": "demo-product-relevance",
+  "fields": [
+    { "name": "documentId", "type": "Edm.String", "key": true, "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "productId", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": true },
+    { "name": "productName", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "lifecycleStatus", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "title", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": true, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "excerpt", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "content", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "documentType", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "source", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "owner", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "classification", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "accessLevel", "type": "Edm.Int32", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": true },
+    { "name": "allowedRoles", "type": "Collection(Edm.String)", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "partnerShared", "type": "Edm.Boolean", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "publishedDate", "type": "Edm.DateTimeOffset", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "ingestedDate", "type": "Edm.DateTimeOffset", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "reviewDate", "type": "Edm.DateTimeOffset", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "pageCount", "type": "Edm.Int32", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "language", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "tags", "type": "Collection(Edm.String)", "searchable": true, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "syntheticData", "type": "Edm.Boolean", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "syntheticMarker", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true }
+  ],
+  "scoringProfiles": [
+    {
+      "name": "demo-product-relevance",
+      "text": {
+        "weights": {
+          "title": 4,
+          "excerpt": 2,
+          "content": 1,
+          "productName": 2,
+          "tags": 1
+        }
+      },
+      "functions": [
+        {
+          "type": "freshness",
+          "fieldName": "ingestedDate",
+          "boost": 1.4,
+          "interpolation": "linear",
+          "freshness": { "boostingDuration": "P365D" }
+        }
+      ],
+      "functionAggregation": "sum"
+    }
+  ],
+  "suggesters": [
+    {
+      "name": "demo-product-suggester",
+      "searchMode": "analyzingInfixMatching",
+      "sourceFields": ["title", "productName", "tags"]
+    }
+  ],
+  "semantic": {
+    "defaultConfiguration": "demo-product-semantic",
+    "configurations": [
+      {
+        "name": "demo-product-semantic",
+        "prioritizedFields": {
+          "titleField": { "fieldName": "title" },
+          "prioritizedContentFields": [
+            { "fieldName": "excerpt" },
+            { "fieldName": "content" }
+          ],
+          "prioritizedKeywordsFields": [
+            { "fieldName": "tags" },
+            { "fieldName": "documentType" }
+          ]
+        }
+      }
+    ]
+  },
+  "similarity": {
+    "@odata.type": "#Microsoft.Azure.Search.BM25Similarity"
+  }
+}

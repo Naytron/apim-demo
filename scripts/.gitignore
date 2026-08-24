@@ -1,0 +1,3 @@
+# Local operator configuration. Never commit a local copy.
+demo-config.local.json
+*.local.json

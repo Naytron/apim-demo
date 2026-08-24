@@ -1,0 +1,66 @@
+{
+  "metadata": {
+    "catalog": "apim-demo-fallback-error-catalog",
+    "version": "1.0.0",
+    "syntheticData": true,
+    "disclaimer": "SYNTHETIC DEMONSTRATION CONTENT. These error payloads mirror the shapes declared in the OpenAPI contracts under apis\\."
+  },
+  "errors": {
+    "validation_failed": {
+      "status": 400,
+      "message": "The request failed gateway validation."
+    },
+    "invalid_request": {
+      "status": 400,
+      "message": "The request could not be processed as written."
+    },
+    "content_safety_blocked": {
+      "status": 400,
+      "message": "The prompt was blocked by the content safety policy before the model was called."
+    },
+    "missing_token": {
+      "status": 401,
+      "message": "An Authorization header with a bearer token is required."
+    },
+    "invalid_token": {
+      "status": 401,
+      "message": "The bearer token could not be validated."
+    },
+    "missing_subscription_key": {
+      "status": 401,
+      "message": "The Ocp-Apim-Subscription-Key header is required."
+    },
+    "invalid_subscription_key": {
+      "status": 401,
+      "message": "The supplied subscription key does not belong to a demonstration product."
+    },
+    "insufficient_role": {
+      "status": 403,
+      "message": "The caller role is not allowed to read this synthetic record."
+    },
+    "classification_denied": {
+      "status": 403,
+      "message": "The caller role cannot read material at this classification."
+    },
+    "partner_scope_denied": {
+      "status": 403,
+      "message": "The Partner.Read role can only read partner shared products."
+    },
+    "not_found": {
+      "status": 404,
+      "message": "No synthetic record matches the supplied identifier."
+    },
+    "rate_limit_exceeded": {
+      "status": 429,
+      "message": "The call rate limit for this subscription was exceeded."
+    },
+    "token_limit_exceeded": {
+      "status": 429,
+      "message": "The token rate limit for this subscription was exceeded."
+    },
+    "backend_unavailable": {
+      "status": 503,
+      "message": "A backend dependency is not available."
+    }
+  }
+}

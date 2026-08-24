@@ -1,0 +1,98 @@
+{
+  "$comment": "Copy this file to scripts\\demo-config.local.json and edit the values. The local copy is ignored by git. Never place secrets, keys, or tokens in either file.",
+  "demo": {
+    "namePrefix": "apim-demo",
+    "environmentTag": "demo",
+    "ownerTag": "presenter-name-here",
+    "profile": "balanced"
+  },
+  "azure": {
+    "subscriptionId": "00000000-0000-0000-0000-000000000000",
+    "tenantId": "00000000-0000-0000-0000-000000000000",
+    "location": "eastus2",
+    "resourceGroupName": "rg-apim-demo"
+  },
+  "apiManagement": {
+    "serviceName": "apim-demo",
+    "sku": "StandardV2",
+    "capacity": 1,
+    "publisherName": "APIM Demo",
+    "publisherEmail": "presenter@example.invalid",
+    "apiIds": [
+      "products-api",
+      "document-search-api",
+      "ai-assistant-api"
+    ],
+    "apiPaths": {
+      "products-api": "products/v1",
+      "document-search-api": "documents/v1",
+      "ai-assistant-api": "assistant/v1"
+    },
+    "internalProductId": "apim-demo-internal",
+    "partnerProductId": "apim-demo-partner",
+    "internalSubscriptionName": "apim-demo-internal-sub",
+    "partnerSubscriptionName": "apim-demo-partner-sub",
+    "$comment": "These four names must match infra\\modules\\apim-products.bicep exactly. Deploy-Demo.ps1 reads the subscriptionNames deployment output and refuses to continue when it does not return exactly these two subscription resources. The external reseller partner product deliberately omits ai-assistant-api, so the two keys are never interchangeable. No key is stored in this file."
+  },
+  "search": {
+    "serviceName": "apim-demo-search",
+    "sku": "basic",
+    "indexName": "demo-product-documents",
+    "seedRoles": [
+      "Search Service Contributor",
+      "Search Index Data Contributor"
+    ],
+    "runtimeRole": "Search Index Data Reader",
+    "$comment": "Seeding needs Search Service Contributor to manage the index definition and Search Index Data Contributor to upload documents. The gateway identity only needs Search Index Data Reader."
+  },
+  "foundry": {
+    "accountName": "apim-demo-foundry",
+    "projectName": "apim-demo-project",
+    "location": "",
+    "deploymentName": "apim-demo-chat",
+    "modelCandidates": [
+      "gpt-4o-mini",
+      "gpt-4o",
+      "gpt-4.1-mini"
+    ],
+    "deploymentSkuCandidates": [
+      "GlobalStandard",
+      "Standard"
+    ],
+    "deploymentCapacity": 10,
+    "$comment": "modelCandidates is a preference order only. Deploy-Demo.ps1 discovers what the selected region actually offers at run time and fails loudly when no candidate is available."
+  },
+  "contentSafety": {
+    "accountName": "apim-demo-safety",
+    "sku": "S0"
+  },
+  "observability": {
+    "logAnalyticsName": "apim-demo-logs",
+    "appInsightsName": "apim-demo-insights",
+    "retentionDays": 30
+  },
+  "entra": {
+    "apiAppDisplayName": "APIM Demo API",
+    "clientAppDisplayName": "APIM Demo Public Client",
+    "scopeName": "access_as_user",
+    "signInAudience": "AzureADMyOrg",
+    "redirectUri": "http://localhost",
+    "roles": [
+      "ProductAdmin",
+      "ProductEditor",
+      "Partner.Read",
+      "ReadOnly"
+    ],
+    "$comment": "Two registrations, which is the documented pattern for testing a protected web API. The API registration owns the identifier URI api://<api-application-id>, exposes the delegated scope, and carries the app roles. The public client registration runs the device code flow and holds the delegated permission. No client secret is created, requested, or stored by any script in this package."
+  },
+  "limits": {
+    "callsPerMinute": 30,
+    "tokensPerMinute": 5000,
+    "searchCacheSeconds": 60,
+    "$comment": "These three values are passed to infra\\main.bicep as rateLimitCalls, llmTokensPerMinute, and cacheDurationSeconds, and they match the template defaults. The local fallback server has its own assistant call limit, which is the -AssistantCallLimit parameter of fallback\\server\\Start-FallbackServer.ps1 and is not a template value."
+  },
+  "fallback": {
+    "port": 7071,
+    "baseUrl": "http://localhost:7071"
+  }
+}

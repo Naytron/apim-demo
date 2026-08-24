@@ -1,0 +1,64 @@
+<policies>
+  <!--
+      Azure API Management demonstration - Products API, API scope policy.
+
+      Type:   FULL POLICY DOCUMENT. Applied to the API scope of products-api as a
+              Microsoft.ApiManagement/service/apis/policies resource with format rawxml.
+      Scope:  API
+
+      Behavior
+        1. Every request receives a correlation identifier.
+        2. Health probes stay anonymous so that a failed probe is never confused with a
+           credential problem. Every other operation requires both an API Management
+           subscription and a validated Microsoft Entra access token.
+        3. The validated role claim is turned into authorization facts before any operation
+           policy runs. The caller Authorization header is removed by the role fragment so the
+           caller credential is terminated at the gateway.
+        4. Requests are validated against the imported OpenAPI contract.
+        5. Failures are returned through one standardized error envelope.
+
+      Backend
+        The Products API is mocked at the gateway. A canonical backend base URL is still
+        configured and the operations still rewrite the public path to the canonical backend path
+        so that the decoupling between the published contract and the backend contract is visible
+        in the policy and in the trace. No outbound call is made because each operation returns a
+        deterministic synthetic response.
+  -->
+  <inbound>
+    <base />
+    <include-fragment fragment-id="demo-correlation-id" />
+    <choose>
+      <when condition='@(context.Operation != null &amp;&amp; context.Operation.Id == "getProductsApiHealth")'>
+        <set-variable name="demoAnonymousOperation" value="@(true)" />
+      </when>
+      <otherwise>
+        <set-variable name="demoAnonymousOperation" value="@(false)" />
+        <include-fragment fragment-id="demo-subscription-check" />
+        <include-fragment fragment-id="demo-entra-validation" />
+        <include-fragment fragment-id="demo-role-authorization" />
+        <include-fragment fragment-id="demo-ip-allowlist" />
+        <include-fragment fragment-id="demo-rate-limit-quota" />
+        <include-fragment fragment-id="demo-request-validation" />
+      </otherwise>
+    </choose>
+    <include-fragment fragment-id="demo-telemetry-redaction" />
+    <set-backend-service base-url="{{demo-product-backend-url}}" />
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+    <set-header name="X-Api-Version" exists-action="override">
+      <value>@(string.IsNullOrEmpty(context.Api.Version) ? "v1" : context.Api.Version)</value>
+    </set-header>
+    <set-header name="X-Api-Revision" exists-action="override">
+      <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+    </set-header>
+    <include-fragment fragment-id="demo-secure-headers" />
+  </outbound>
+  <on-error>
+    <base />
+    <include-fragment fragment-id="demo-error-envelope" />
+  </on-error>
+</policies>

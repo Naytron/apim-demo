@@ -1,0 +1,52 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - AI Assistant API, semantic cache reference.
+
+      Type:   PURE POLICY FRAGMENT SHAPE, REFERENCE ONLY.
+      Status: NOT DEPLOYED. This file is documentation. The Bicep in infra\ does not create a
+              policy fragment from it and no API or operation policy includes it. It exists so
+              that a reviewer can see the exact current policy syntax without the demonstration
+              taking on the prerequisites below.
+
+      Why it is not enabled by default
+        1. Semantic caching for language model APIs requires an external Redis compatible cache
+           configured on the API Management instance. The balanced demonstration profile does not
+           provision Azure Managed Redis, so enabling this by default would fail at run time.
+        2. It requires a second model deployment for an embeddings model and an API Management
+           backend that points at it. That is a separate quota and region decision that the
+           presenter should make deliberately rather than inherit.
+        3. A shared semantic cache is a data boundary. In this package every cache key is scoped
+           to the caller and the validated role precisely so that no result can cross a
+           classification boundary. Enabling semantic caching without the same discipline would
+           weaken that property, so the vary-by below partitions by caller object id and role
+           rather than by subscription alone.
+
+      To enable it
+        a. Provision an external Redis compatible cache and register it on the API Management
+           instance as an external cache.
+        b. Deploy an embeddings model and create an API Management backend named
+           demo-embeddings that points at its endpoint, authenticated with the gateway system
+           assigned managed identity.
+        c. Add the lookup policy to the inbound section and the store policy to the outbound
+           section of the createGroundedResearch operation policy.
+
+      Policy names
+        llm-semantic-cache-lookup and llm-semantic-cache-store are the current policy names for
+        language model semantic caching. The older azure-openai prefixed policy names are not
+        used anywhere in this package.
+  -->
+  <!-- Inbound section placement. -->
+  <llm-semantic-cache-lookup
+      score-threshold="0.05"
+      embeddings-backend-id="demo-embeddings"
+      embeddings-backend-auth="system-assigned"
+      ignore-system-messages="true"
+      max-message-count="10">
+    <vary-by>@((string)context.Variables["demoCallerObjectId"])</vary-by>
+    <vary-by>@((string)context.Variables["demoCallerRole"])</vary-by>
+    <vary-by>@((string)context.Variables["demoBaseSearchFilter"])</vary-by>
+  </llm-semantic-cache-lookup>
+
+  <!-- Outbound section placement. -->
+  <llm-semantic-cache-store duration="60" />
+</fragment>

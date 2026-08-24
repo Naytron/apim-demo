@@ -1,0 +1,190 @@
+<policies>
+  <!--
+      Azure API Management demonstration - AI Assistant API, createProductSummary operation policy.
+
+      Type:   FULL POLICY DOCUMENT. Applied to the createProductSummary operation as a
+              Microsoft.ApiManagement/service/apis/operations/policies resource, format rawxml.
+      Scope:  Operation
+
+      Same grounded pattern as createGroundedResearch, scoped to one synthetic product. The
+      summary is drafted only from documents that the validated caller role is authorized to
+      retrieve, so two personas asking for a summary of the same product receive different drafts
+      and different citation sets.
+
+      WHERE THE WORK HAPPENS, AND WHY
+
+      Input bounding, the assistant boundary screen, retrieval under the claim derived filter,
+      the empty result refusal, prompt assembly, and llm-content-safety all run at API scope in
+      policies\ai-assistant\api-policy.xml. base expands the broader scope, so an API scope
+      statement always runs before an operation scope statement on the inbound path, and
+      llm-content-safety is supported at global, workspace, product, and API scope only. The
+      prompt therefore has to be finished before this file starts executing, and it is.
+
+      What remains here supports operation scope and only needs the finished model payload.
+
+      OUTBOUND ORDER
+
+      base comes first, so the reshaping below is the last statement in the whole outbound
+      pipeline. The token accounting and the completion side of llm-content-safety see the raw
+      model response with its usage section intact.
+
+      BOUNDARIES
+        The response carries humanReviewRequired true and the matching
+        X-Demo-Human-Review-Required header. The assistant summarizes and cites. It does not
+        approve purchases, make contractual commitments, set prices, or make business decisions.
+  -->
+  <inbound>
+    <base />
+    <llm-token-limit
+        counter-key='@(context.Subscription != null ? context.Subscription.Id : context.Request.IpAddress)'
+        tokens-per-minute="{{demo-llm-tokens-per-minute}}"
+        token-quota="{{demo-llm-token-quota}}"
+        token-quota-period="Daily"
+        estimate-prompt-tokens="false"
+        retry-after-header-name="Retry-After"
+        remaining-quota-tokens-header-name="X-Demo-Remaining-Quota-Tokens"
+        remaining-tokens-header-name="X-Demo-Remaining-Tokens"
+        tokens-consumed-header-name="X-Demo-Tokens-Consumed"
+        tokens-consumed-variable-name="demoTokensConsumed" />
+    <llm-emit-token-metric namespace="Demo.AIGateway">
+      <dimension name="API ID" />
+      <dimension name="Operation ID" />
+      <dimension name="Product ID" />
+      <dimension name="Subscription ID" />
+    </llm-emit-token-metric>
+    <set-backend-service base-url="{{demo-foundry-endpoint}}" />
+    <rewrite-uri template="/openai/deployments/{{demo-model-deployment-name}}/chat/completions?api-version={{demo-openai-api-version}}" copy-unmatched-params="false" />
+    <authentication-managed-identity resource="https://cognitiveservices.azure.com" ignore-error="false" />
+  </inbound>
+  <backend>
+    <forward-request timeout="60" />
+  </backend>
+  <outbound>
+    <base />
+    <choose>
+      <when condition="@(context.Response.StatusCode == 200)">
+        <set-body>@{
+            var request = JObject.Parse((string)context.Variables["demoModelRequest"]);
+            var docs = JArray.Parse((string)context.Variables["demoGroundingDocs"]);
+            var groundingContext = (string)context.Variables["demoGroundingContext"];
+            var completion = context.Response.Body.As&lt;JObject&gt;(true);
+
+            var summary = string.Empty;
+            var choices = completion["choices"] as JArray;
+            if (choices != null &amp;&amp; choices.Count &gt; 0) {
+                var message = choices[0]["message"];
+                if (message != null &amp;&amp; message["content"] != null) { summary = (string)message["content"]; }
+            }
+            if (summary.Length &gt; 4000) { summary = summary.Substring(0, 4000); }
+
+            var citations = new JArray();
+            var considered = 0;
+            var withheld = 0;
+            foreach (var item in docs) {
+                var doc = (JObject)item;
+                var documentId = (string)doc["documentId"];
+                if (groundingContext.IndexOf("[" + documentId + "]", StringComparison.OrdinalIgnoreCase) &lt; 0) { withheld++; continue; }
+                considered++;
+                if (summary.IndexOf(documentId, StringComparison.OrdinalIgnoreCase) &lt; 0) { continue; }
+                var citation = new JObject();
+                citation["documentId"] = doc["documentId"];
+                citation["productId"] = doc["productId"];
+                citation["title"] = doc["title"];
+                citation["excerpt"] = doc["excerpt"];
+                citation["classification"] = doc["classification"];
+                citation["score"] = doc["score"];
+                citations.Add(citation);
+            }
+
+            // The usage section of the raw model response is the primary source. The token
+            // count captured by llm-token-limit is the fallback for models that omit it.
+            var rawUsage = completion["usage"];
+            var promptTokens = rawUsage != null &amp;&amp; rawUsage["prompt_tokens"] != null ? (int)rawUsage["prompt_tokens"] : 0;
+            var completionTokens = rawUsage != null &amp;&amp; rawUsage["completion_tokens"] != null ? (int)rawUsage["completion_tokens"] : 0;
+            var totalTokens = rawUsage != null &amp;&amp; rawUsage["total_tokens"] != null ? (int)rawUsage["total_tokens"] : 0;
+            if (totalTokens == 0 &amp;&amp; context.Variables.ContainsKey("demoTokensConsumed")) {
+                int consumed;
+                if (int.TryParse(context.Variables["demoTokensConsumed"].ToString(), out consumed)) { totalTokens = consumed; }
+            }
+            var usage = new JObject();
+            usage["promptTokens"] = promptTokens;
+            usage["completionTokens"] = completionTokens;
+            usage["totalTokens"] = totalTokens;
+
+            var model = new JObject();
+            model["deploymentName"] = "{{demo-model-deployment-name}}";
+            model["selectedAtDeployment"] = true;
+            model["note"] = "The model, version, capacity, and region are deployment parameters.";
+
+            var safety = new JObject();
+            safety["status"] = "allowed";
+            var categories = new JArray();
+            categories.Add("hate");
+            categories.Add("selfHarm");
+            categories.Add("sexual");
+            categories.Add("violence");
+            categories.Add("jailbreak");
+            safety["categoriesChecked"] = categories;
+
+            var digits = context.RequestId.ToString("N");
+            var suffix = (Convert.ToInt32(digits.Substring(digits.Length - 4), 16) % 10000).ToString("D4");
+
+            var body = new JObject();
+            body["summaryId"] = "sum-demo-" + suffix;
+            body["productId"] = (string)request["productId"];
+            body["style"] = (string)request["style"];
+            body["summary"] = summary;
+            body["citations"] = citations;
+            body["documentsConsidered"] = considered;
+            body["documentsWithheld"] = withheld;
+            body["callerRole"] = (string)context.Variables["demoCallerRole"];
+            body["model"] = model;
+            body["usage"] = usage;
+            body["safety"] = safety;
+            body["humanReviewRequired"] = true;
+            body["syntheticData"] = true;
+            body["disclaimer"] = "SYNTHETIC DEMONSTRATION CONTENT. Generated from fictional product records. The assistant summarizes and cites synthetic documents. It does not approve purchases, make contractual commitments, set prices, or make business decisions. A person must review this output before it is used.";
+            return body.ToString(Newtonsoft.Json.Formatting.None);
+        }</set-body>
+        <!--
+            Contract headers that the published 200 response declares. This branch is the only
+            path that returns 200, so the headers are scoped to success and never appear on an
+            error, which declares a different header set.
+
+            X-Demo-Safety is accurate at this point in the pipeline rather than assumed.
+            llm-content-safety is declared in the API scope inbound section with
+            enforce-on-completions set to true, and this outbound section starts with base, so
+            the API scope outbound and the completion side of that policy both run before this
+            statement. A completion that failed screening is blocked with 403 and never reaches
+            here.
+        -->
+        <set-header name="X-Demo-Safety" exists-action="override">
+          <value>allowed</value>
+        </set-header>
+        <set-header name="X-Demo-Human-Review-Required" exists-action="override">
+          <value>true</value>
+        </set-header>
+      </when>
+      <otherwise>
+        <set-status code="502" reason="Bad Gateway" />
+        <set-body>@{
+            var error = new JObject();
+            error["code"] = "backend_unavailable";
+            error["message"] = "The model endpoint could not complete the request. No backend detail is returned by design.";
+            error["target"] = "createProductSummary";
+            error["correlationId"] = (string)context.Variables["demoCorrelationId"];
+            error["syntheticData"] = true;
+            var envelope = new JObject();
+            envelope["error"] = error;
+            return envelope.ToString(Newtonsoft.Json.Formatting.None);
+        }</set-body>
+      </otherwise>
+    </choose>
+    <set-header name="Content-Type" exists-action="override">
+      <value>application/json</value>
+    </set-header>
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

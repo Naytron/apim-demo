@@ -1,0 +1,41 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-correlation-id
+      Type:        PURE POLICY FRAGMENT. This file is not a full policy document and has no
+                   <policies> wrapper and no <base /> element. It is deployed as a
+                   Microsoft.ApiManagement/service/policyFragments resource and is applied with
+                   <include-fragment fragment-id="demo-correlation-id" />.
+      Section:     inbound
+
+      Purpose
+        Establish one correlation identifier per request, accept a caller supplied value when it
+        is well formed, and propagate it to the backend. The outbound copy of the header is added
+        by the demo-secure-headers fragment so that every response carries the same value.
+        Only the identifier is handled here. No request body is read, copied, or logged.
+
+        The accepted shape matches the X-Correlation-Id request parameter published by every
+        contract in apis\: 8 to 64 characters drawn from letters, digits, and dashes. An
+        underscore is also tolerated so that a caller supplied trace identifier is not rejected
+        for a character the gateway can safely echo.
+  -->
+  <set-variable name="demoCorrelationId" value='@{
+      var supplied = context.Request.Headers.GetValueOrDefault("X-Correlation-Id", string.Empty);
+      if (!string.IsNullOrWhiteSpace(supplied)) {
+          var trimmed = supplied.Trim();
+          var safe = true;
+          foreach (var c in trimmed) {
+              if (!(char.IsLetterOrDigit(c) || c == &apos;-&apos; || c == &apos;_&apos;)) { safe = false; break; }
+          }
+          if (safe &amp;&amp; trimmed.Length &gt;= 8 &amp;&amp; trimmed.Length &lt;= 64) { return trimmed; }
+      }
+      return context.RequestId.ToString();
+  }' />
+  <set-header name="X-Correlation-Id" exists-action="override">
+    <value>@((string)context.Variables["demoCorrelationId"])</value>
+  </set-header>
+  <set-header name="X-Demo-Gateway" exists-action="override">
+    <value>api-management</value>
+  </set-header>
+</fragment>

@@ -1,0 +1,217 @@
+{
+  "metadata": {
+    "dataset": "apim-demo-products",
+    "version": "1.0.0",
+    "generated": "2026-08-20",
+    "syntheticData": true,
+    "syntheticMarker": "SYNTHETIC-DEMO-DATA",
+    "disclaimer": "SYNTHETIC DEMONSTRATION DATA. Every product, person, supplier, product line, specification, and document reference in this file is fictional and was generated for an Azure API Management demonstration. No real catalog records, no real personal data, and no real commercial material are included.",
+    "intendedUse": "Local demonstration of API gateway behavior such as authentication, role based filtering, caching, rate limiting, and grounded AI responses.",
+    "expectedVisibleProductCounts": {
+      "ProductAdmin": 8,
+      "ProductEditor": 7,
+      "Partner.Read": 3,
+      "ReadOnly": 2
+    },
+    "roleModel": {
+      "classifications": [
+        { "classification": "Public", "accessLevel": 1, "summary": "Publishable synthetic catalog information." },
+        { "classification": "Internal", "accessLevel": 2, "summary": "Internal synthetic working material." },
+        { "classification": "Restricted", "accessLevel": 3, "summary": "Restricted synthetic material for assigned catalog staff personas." },
+        { "classification": "Confidential", "accessLevel": 4, "summary": "Confidential synthetic material for the product administrator persona only." }
+      ],
+      "roles": [
+        { "role": "ProductAdmin", "maxAccessLevel": 4, "partnerSharedOnly": false, "description": "Catalog administrator persona with the broadest synthetic access." },
+        { "role": "ProductEditor", "maxAccessLevel": 3, "partnerSharedOnly": false, "description": "Catalog editor persona without confidential material access." },
+        { "role": "Partner.Read", "maxAccessLevel": 2, "partnerSharedOnly": true, "description": "External reseller partner persona limited to partner shared products and non restricted material." },
+        { "role": "ReadOnly", "maxAccessLevel": 1, "partnerSharedOnly": false, "description": "Public catalog or auditor persona limited to publishable summaries." }
+      ]
+    }
+  },
+  "products": [
+    {
+      "productId": "PROD-DEMO-0001",
+      "name": "Sample Cordless Drill Kit, Model DX-100",
+      "summary": "Fictional two speed cordless drill kit with a demonstration battery pack and charger. Generated for demonstration purposes only.",
+      "lifecycleStatus": "Active",
+      "category": "Hardware",
+      "productLine": "Demo Power Tools Line",
+      "launchDate": "2026-01-14",
+      "lastUpdated": "2026-06-02",
+      "classification": "Public",
+      "accessLevel": 1,
+      "allowedRoles": ["ProductAdmin", "ProductEditor", "Partner.Read", "ReadOnly"],
+      "partnerShared": true,
+      "productManager": "Avery Sample",
+      "supportEngineer": "Rowan Placeholder",
+      "specifications": [
+        { "code": "SPEC-101", "description": "Sample rated torque of 42 newton meters across two generated speed ranges.", "tier": "Baseline" }
+      ],
+      "documentIds": ["DOC-DEMO-0001", "DOC-DEMO-0002"],
+      "tags": ["tools", "catalog", "public-summary"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0002",
+      "name": "Placeholder Smart Thermostat, Model TH-220",
+      "summary": "Fictional connected thermostat with a demonstration firmware channel and a simulated partner installer program. Generated for demonstration purposes only.",
+      "lifecycleStatus": "In Review",
+      "category": "Hardware",
+      "productLine": "Demo Connected Home Line",
+      "launchDate": "2026-02-03",
+      "lastUpdated": "2026-07-18",
+      "classification": "Internal",
+      "accessLevel": 2,
+      "allowedRoles": ["ProductAdmin", "ProductEditor", "Partner.Read"],
+      "partnerShared": true,
+      "productManager": "Jordan Fictitious",
+      "supportEngineer": "Casey Testcase",
+      "specifications": [
+        { "code": "SPEC-204", "description": "Sample firmware channel that publishes a generated release every 90 placeholder days.", "tier": "Standard" }
+      ],
+      "documentIds": ["DOC-DEMO-0003", "DOC-DEMO-0004", "DOC-DEMO-0005"],
+      "tags": ["connected-home", "firmware", "partner-shared"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0003",
+      "name": "Demonstration Water Filtration Cartridge, Model WF-15",
+      "summary": "Fictional replacement filtration cartridge used to demonstrate accessory records and internal test documentation. Generated for demonstration purposes only.",
+      "lifecycleStatus": "Pilot",
+      "category": "Accessory",
+      "productLine": "Demo Home Water Line",
+      "launchDate": "2026-02-27",
+      "lastUpdated": "2026-07-30",
+      "classification": "Internal",
+      "accessLevel": 2,
+      "allowedRoles": ["ProductAdmin", "ProductEditor"],
+      "partnerShared": false,
+      "productManager": "Morgan Example",
+      "supportEngineer": "Rowan Placeholder",
+      "specifications": [
+        { "code": "SPEC-118", "description": "Sample service interval of 180 generated days or 2,000 sample liters, whichever comes first.", "tier": "Baseline" }
+      ],
+      "documentIds": ["DOC-DEMO-0006", "DOC-DEMO-0007"],
+      "tags": ["accessory", "internal-only", "testing"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0004",
+      "name": "Synthetic Industrial Sensor Module, Model SM-400",
+      "summary": "Fictional industrial sensor module with demonstration tiered pricing and a simulated single source supplier arrangement. Generated for demonstration purposes only.",
+      "lifecycleStatus": "Pre-Release",
+      "category": "Component",
+      "productLine": "Demo Industrial Sensing Line",
+      "launchDate": "2026-03-11",
+      "lastUpdated": "2026-08-04",
+      "classification": "Restricted",
+      "accessLevel": 3,
+      "allowedRoles": ["ProductAdmin", "ProductEditor"],
+      "partnerShared": false,
+      "productManager": "Avery Sample",
+      "supportEngineer": "Quinn Synthetic",
+      "specifications": [
+        { "code": "SPEC-311", "description": "Sample sampling rate of 500 generated readings per second on a placeholder industrial bus.", "tier": "Premium" }
+      ],
+      "documentIds": ["DOC-DEMO-0008", "DOC-DEMO-0009", "DOC-DEMO-0010"],
+      "tags": ["component", "restricted", "pricing"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0005",
+      "name": "Fictional Solar Charge Controller, Model SC-30",
+      "summary": "Fictional solar charge controller used to demonstrate restricted quality and roadmap material. Generated for demonstration purposes only.",
+      "lifecycleStatus": "In Review",
+      "category": "Component",
+      "productLine": "Demo Energy Line",
+      "launchDate": "2026-04-06",
+      "lastUpdated": "2026-08-11",
+      "classification": "Restricted",
+      "accessLevel": 3,
+      "allowedRoles": ["ProductAdmin", "ProductEditor"],
+      "partnerShared": false,
+      "productManager": "Harper Mockdata",
+      "supportEngineer": "Casey Testcase",
+      "specifications": [
+        { "code": "SPEC-276", "description": "Sample continuous output of 30 generated amperes with a placeholder thermal derating curve.", "tier": "Standard" }
+      ],
+      "documentIds": ["DOC-DEMO-0011", "DOC-DEMO-0012"],
+      "tags": ["component", "restricted", "roadmap"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0006",
+      "name": "Confidential Prototype Battery Pack, Model BP-900",
+      "summary": "Fictional unreleased prototype used to demonstrate confidential record handling. Contents are placeholder text only and are generated for demonstration purposes.",
+      "lifecycleStatus": "Embargoed",
+      "category": "Component",
+      "productLine": "Demo Energy Line",
+      "launchDate": "2026-04-22",
+      "lastUpdated": "2026-08-15",
+      "classification": "Confidential",
+      "accessLevel": 4,
+      "allowedRoles": ["ProductAdmin"],
+      "partnerShared": false,
+      "productManager": "Riley Demoson",
+      "supportEngineer": "Quinn Synthetic",
+      "specifications": [
+        { "code": "SPEC-090", "description": "Confidential placeholder entry. No substantive specification values are published in this package.", "tier": "Confidential" }
+      ],
+      "documentIds": ["DOC-DEMO-0013"],
+      "tags": ["confidential", "product-admin-only", "prototype"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0007",
+      "name": "Sample Ergonomic Office Chair, Model EC-12",
+      "summary": "Fictional discontinued office chair kept in the catalog to demonstrate publishable summaries for retired products. Generated for demonstration purposes only.",
+      "lifecycleStatus": "Discontinued",
+      "category": "Accessory",
+      "productLine": "Demo Workspace Line",
+      "launchDate": "2025-11-19",
+      "lastUpdated": "2026-05-09",
+      "classification": "Public",
+      "accessLevel": 1,
+      "allowedRoles": ["ProductAdmin", "ProductEditor", "Partner.Read", "ReadOnly"],
+      "partnerShared": true,
+      "productManager": "Morgan Example",
+      "supportEngineer": "Rowan Placeholder",
+      "specifications": [
+        { "code": "SPEC-402", "description": "Sample seat height range of 42 to 52 generated centimeters with a placeholder tilt lock.", "tier": "Baseline" }
+      ],
+      "documentIds": ["DOC-DEMO-0014"],
+      "tags": ["workspace", "discontinued", "public-summary"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    },
+    {
+      "productId": "PROD-DEMO-0008",
+      "name": "Demonstration Fleet Telematics Unit, Model FT-77",
+      "summary": "Fictional fleet telematics unit used to demonstrate restricted datasheet and packaging material. Generated for demonstration purposes only.",
+      "lifecycleStatus": "Pre-Release",
+      "category": "Hardware",
+      "productLine": "Demo Fleet Line",
+      "launchDate": "2026-05-18",
+      "lastUpdated": "2026-08-12",
+      "classification": "Restricted",
+      "accessLevel": 3,
+      "allowedRoles": ["ProductAdmin", "ProductEditor"],
+      "partnerShared": false,
+      "productManager": "Jordan Fictitious",
+      "supportEngineer": "Harper Mockdata",
+      "specifications": [
+        { "code": "SPEC-155", "description": "Sample reporting interval of 30 generated seconds over a placeholder cellular profile.", "tier": "Premium" }
+      ],
+      "documentIds": ["DOC-DEMO-0015", "DOC-DEMO-0016"],
+      "tags": ["fleet", "restricted", "packaging"],
+      "syntheticData": true,
+      "syntheticMarker": "SYNTHETIC-DEMO-DATA"
+    }
+  ]
+}

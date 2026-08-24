@@ -1,0 +1,571 @@
+{
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json",
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Azure API Management demo monitoring\n\nSelect a Log Analytics workspace and a time range to bind every tile below. All records in this environment are synthetic sample content. This workbook reports request metadata, policy decisions, role claims, cache outcomes, and token counts only. It does not query prompt text, model completion text, or sample document bodies.\n\nSet **API id filter** to `products-api`, `document-search-api`, or `ai-assistant-api` to scope the workbook, or leave it empty to include every API. Paste an `X-Correlation-Id` value into **Correlation id** to trace a single request in the audit section."
+      },
+      "name": "text - header"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "2f0c1a83-6b2b-4f1a-9d0e-6a3b7c51d201",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 3600000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 900000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "2f0c1a83-6b2b-4f1a-9d0e-6a3b7c51d202",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workspace",
+            "label": "Log Analytics workspace",
+            "type": 5,
+            "description": "Select the workspace that receives APIM gateway diagnostics and Application Insights telemetry.",
+            "isRequired": true,
+            "query": "resources\n| where type =~ 'microsoft.operationalinsights/workspaces'\n| project value = id, label = name, selected = false\n| order by label asc",
+            "crossComponentResources": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [],
+              "showDefault": false
+            },
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "2f0c1a83-6b2b-4f1a-9d0e-6a3b7c51d203",
+            "version": "KqlParameterItem/1.0",
+            "name": "ApiIdFilter",
+            "label": "API id filter",
+            "type": 1,
+            "description": "Optional. Use products-api, document-search-api, or ai-assistant-api. Leave empty to include every API.",
+            "isRequired": false,
+            "value": ""
+          },
+          {
+            "id": "2f0c1a83-6b2b-4f1a-9d0e-6a3b7c51d204",
+            "version": "KqlParameterItem/1.0",
+            "name": "CorrelationId",
+            "label": "Correlation id",
+            "type": 1,
+            "description": "Optional. Paste the X-Correlation-Id response header value to trace one request.",
+            "isRequired": false,
+            "value": ""
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters - demo scope"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Gateway health"
+      },
+      "name": "text - health"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize\n    Calls = count(),\n    Allowed = countif(ResponseCode < 400),\n    Denied = countif(ResponseCode in (401, 403, 429)),\n    ServerErrors = countif(ResponseCode >= 500),\n    P95Ms = percentile(TotalTime, 95)",
+        "size": 4,
+        "title": "Gateway health summary",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles"
+      },
+      "name": "query - health summary"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize Calls = count() by bin(TimeGenerated, 1m), ApiId",
+        "size": 0,
+        "title": "Request volume by API",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart"
+      },
+      "name": "query - volume timechart"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize\n    Calls = count(),\n    Failures = countif(IsRequestSuccess == false),\n    MedianMs = percentile(TotalTime, 50),\n    P95Ms = percentile(TotalTime, 95)\n    by ApiId, OperationId, ProductId\n| extend FailureRate = round(todouble(Failures) * 100 / todouble(Calls), 2)\n| order by Calls desc",
+        "size": 0,
+        "title": "Traffic overview by API, operation, and product",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - traffic overview"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Errors and latency"
+      },
+      "name": "text - errors"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| extend StatusClass = strcat(substring(tostring(ResponseCode), 0, 1), \"xx\")\n| summarize Calls = count() by StatusClass, ApiId\n| order by ApiId asc, StatusClass asc",
+        "size": 0,
+        "title": "Status class distribution",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "barchart"
+      },
+      "name": "query - status class"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| where ResponseCode >= 400\n| summarize\n    Occurrences = count(),\n    LastSeen = max(TimeGenerated),\n    SampleCorrelationId = any(CorrelationId)\n    by ResponseCode, ApiId, OperationId, LastErrorSource, LastErrorSection, LastErrorReason\n| order by Occurrences desc",
+        "size": 0,
+        "title": "Error breakdown with policy failure reason",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - error breakdown"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| extend GatewayOverheadMs = TotalTime - BackendTime\n| summarize\n    Calls = count(),\n    TotalP50 = percentile(TotalTime, 50),\n    TotalP95 = percentile(TotalTime, 95),\n    BackendP95 = percentile(BackendTime, 95),\n    GatewayOverheadP95 = percentile(GatewayOverheadMs, 95)\n    by ApiId, OperationId\n| order by TotalP95 desc",
+        "size": 0,
+        "title": "Latency percentiles and gateway overhead",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - latency percentiles"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize\n    P50 = percentile(TotalTime, 50),\n    P95 = percentile(TotalTime, 95)\n    by bin(TimeGenerated, 5m)",
+        "size": 0,
+        "title": "Latency trend",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart"
+      },
+      "name": "query - latency trend"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Identity and policy decisions\n\nDenial reason codes returned to the caller are `missing_token`, `invalid_token`, `missing_subscription_key`, `insufficient_role`, `classification_denied`, `partner_scope_denied`, `validation_failed`, `content_safety_blocked`, `rate_limit_exceeded`, and `token_limit_exceeded`.\n\nWhich 403 code appears is decided by the first condition that matches, in this order: a `Confidential` record requested by any role other than `ProductAdmin` gives `insufficient_role`; a record above the caller maximum access level gives `classification_denied`; a partner scoped caller against a product that is not partner shared gives `partner_scope_denied`; a role excluded from the record, the product, or the API gives `insufficient_role`. The partner AI boundary is the last of those and is returned as 403 `insufficient_role` with `X-Demo-Denial-Reason: product_entitlement_denied`.\n\nA caller-supplied search control property is refused with 400 `validation_failed` and `error.details[].issue` `not_accepted_from_caller`. `getDocumentById` never appears as a 403: an unauthorized document returns 404 `not_found`, because a 403 would confirm that the identifier exists."
+      },
+      "name": "text - security"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| where ResponseCode in (401, 403)\n| summarize\n    Denials = count(),\n    LastSeen = max(TimeGenerated),\n    SampleCorrelationId = any(CorrelationId)\n    by ResponseCode, ApiId, OperationId, ProductId, LastErrorSection, LastErrorReason\n| extend DenialType = case(\n    ResponseCode == 401, \"Authentication, token missing invalid or expired\",\n    ResponseCode == 403, \"Authorization, role product address or scope not permitted\",\n    \"Other\")\n| order by Denials desc",
+        "size": 0,
+        "title": "Authentication and authorization denials",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - denials"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize\n    Allowed = countif(ResponseCode != 429),\n    Throttled = countif(ResponseCode == 429)\n    by bin(TimeGenerated, 1m)",
+        "size": 0,
+        "title": "Allowed versus throttled requests",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart"
+      },
+      "name": "query - throttle trend"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| where ResponseCode in (400, 401, 403, 429)\n| project\n    TimeGenerated,\n    CorrelationId,\n    ApiId,\n    OperationId,\n    ProductId,\n    ApimSubscriptionId,\n    ResponseCode,\n    LastErrorSource,\n    LastErrorSection,\n    LastErrorReason,\n    CallerIpAddress\n| order by TimeGenerated desc\n| take 50",
+        "size": 0,
+        "title": "Recent gateway decisions, metadata only",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - decision detail"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where tostring(Properties[\"syntheticData\"]) == \"true\"\n| extend\n    CallerRole = tostring(Properties[\"callerRole\"]),\n    MaxAccessLevel = toint(Properties[\"maxAccessLevel\"]),\n    ApiId = tostring(Properties[\"apiId\"]),\n    OperationId = tostring(Properties[\"operationId\"]),\n    ProductId = tostring(Properties[\"productId\"])\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| where isnotempty(CallerRole)\n| summarize\n    Requests = count(),\n    Operations = dcount(OperationId),\n    LastSeen = max(TimeGenerated)\n    by CallerRole, MaxAccessLevel, ApiId, ProductId\n| order by CallerRole asc, Requests desc",
+        "size": 0,
+        "title": "Validated role activity from gateway trace metadata",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "description": "Expected role claims are ProductAdmin, ProductEditor, Partner.Read, and ReadOnly. This is trace metadata, not payload content."
+      },
+      "name": "query - role activity"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Response cache\n\nThe gateway `Cache` column is populated by the HTTP response cache, which this package uses on `getDocumentById`. `listProducts` and `searchDocuments` use the internal value cache, because their key is built from the request body, the caller identity, the validated role, and the policy-built filter rather than from the URL. The value cache does not reach the gateway log, so those two operations report their outcome only in the `X-Demo-Cache` response header. An empty tile here means no response-cached operation was called in the window."
+      },
+      "name": "text - cache"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| where Cache in~ (\"hit\", \"miss\")\n| summarize\n    Calls = count(),\n    Hits = countif(Cache =~ \"hit\"),\n    Misses = countif(Cache =~ \"miss\"),\n    P50Ms = percentile(TotalTime, 50)\n    by ApiId, OperationId\n| extend HitRatePercent = round(todouble(Hits) * 100 / todouble(Calls), 2)\n| project ApiId, OperationId, Calls, Hits, Misses, HitRatePercent, P50Ms\n| order by HitRatePercent desc",
+        "size": 0,
+        "title": "Cache hit ratio",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - cache hit ratio"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| where Cache in~ (\"hit\", \"miss\")\n| summarize\n    Calls = count(),\n    P50 = percentile(TotalTime, 50),\n    P95 = percentile(TotalTime, 95)\n    by Cache, OperationId\n| order by OperationId asc, Cache asc",
+        "size": 0,
+        "title": "Latency for cached versus uncached responses",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - cache latency"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## AI gateway\n\nToken metrics come from `llm-emit-token-metric` on the AI Assistant API. Content safety comes from `llm-content-safety` with `shield-prompt` and `enforce-on-completions`. `apim-demo-partner` should never appear as a product here, because the partner product excludes the AI Assistant API."
+      },
+      "name": "text - ai"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where Name in (\"Prompt Tokens\", \"Completion Tokens\", \"Total Tokens\")\n| extend\n    ApiId = tostring(Properties[\"API ID\"]),\n    OperationRef = tostring(Properties[\"Operation ID\"]),\n    ProductRef = tostring(Properties[\"Product ID\"]),\n    SubscriptionRef = tostring(Properties[\"Subscription ID\"])\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize Tokens = sum(Sum), Emissions = sum(ItemCount) by Name, ApiId, OperationRef, ProductRef\n| order by Tokens desc",
+        "size": 0,
+        "title": "Token totals by metric and product",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - token totals"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where Name == \"Total Tokens\"\n| extend ProductRef = tostring(Properties[\"Product ID\"])\n| summarize Tokens = sum(Sum) by bin(TimeGenerated, 5m), ProductRef",
+        "size": 0,
+        "title": "Total token consumption trend",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart"
+      },
+      "name": "query - token trend"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLlmLog\n| summarize\n    Requests = dcount(CorrelationId),\n    PromptTokenTotal = sum(PromptTokens),\n    CompletionTokenTotal = sum(CompletionTokens),\n    TotalTokenTotal = sum(TotalTokens)\n    by DeploymentName\n| extend AverageTokensPerRequest = round(todouble(TotalTokenTotal) / todouble(Requests), 1)\n| order by TotalTokenTotal desc",
+        "size": 0,
+        "title": "AI gateway token accounting by deployment",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - llm token accounting"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let blocked =\n    ApiManagementGatewayLogs\n    | where isnotempty(LastErrorSource) and LastErrorSource contains \"content-safety\"\n    | where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n    | extend\n        Decision = \"Blocked by content safety\",\n        Stage = case(\n            LastErrorSection =~ \"outbound\", \"Completion screen\",\n            LastErrorSection =~ \"inbound\", \"Prompt and injection screen\",\n            \"Other pipeline stage\"),\n        CallerRole = \"Not recorded, the screen runs before the trace\",\n        Reason = LastErrorReason\n    | summarize Requests = count(), LastSeen = max(TimeGenerated)\n        by Decision, Stage, ResponseCode, ApiId, OperationId, ProductId, CallerRole, Reason;\nlet screened =\n    AppTraces\n    | where tostring(Properties[\"syntheticData\"]) == \"true\"\n    | extend\n        ApiId = tostring(Properties[\"apiId\"]),\n        OperationId = tostring(Properties[\"operationId\"]),\n        ProductId = tostring(Properties[\"productId\"]),\n        CallerRole = tostring(Properties[\"callerRole\"])\n    | where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n    | extend\n        Decision = \"Screened and allowed\",\n        Stage = \"Inbound accepted\",\n        ResponseCode = int(null),\n        Reason = \"\"\n    | summarize Requests = count(), LastSeen = max(TimeGenerated)\n        by Decision, Stage, ResponseCode, ApiId, OperationId, ProductId, CallerRole, Reason;\nunion blocked, screened\n| order by Decision asc, Requests desc",
+        "size": 0,
+        "title": "Content safety decisions, blocked and screened",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "description": "Blocked rows come from the gateway log. Screened rows come from the telemetry redaction trace, which is emitted after the safety screen, so a blocked request produces no trace and reports its role as not recorded. No prompt or completion text is read."
+      },
+      "name": "query - safety decisions"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Audit and integrity\n\nPaste an `X-Correlation-Id` value into the **Correlation id** parameter to reconstruct one request."
+      },
+      "name": "text - audit"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isnotempty(\"{CorrelationId}\") and CorrelationId =~ \"{CorrelationId}\"\n| project\n    TimeGenerated,\n    CorrelationId,\n    ApiId,\n    ApiRevision,\n    OperationId,\n    ProductId,\n    ApimSubscriptionId,\n    ResponseCode,\n    BackendResponseCode,\n    TotalTime,\n    BackendTime,\n    Cache,\n    LastErrorSource,\n    LastErrorSection,\n    LastErrorReason\n| order by TimeGenerated asc",
+        "size": 0,
+        "title": "Correlation lookup for a single request",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - correlation lookup"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| extend Decision = case(\n    ResponseCode == 401, \"Denied, authentication\",\n    ResponseCode == 403, \"Denied, authorization\",\n    ResponseCode == 429, \"Denied, rate or token budget\",\n    ResponseCode >= 500, \"Backend or gateway error\",\n    ResponseCode >= 400, \"Denied, validation or safety\",\n    \"Allowed\")\n| project\n    TimeGenerated,\n    CorrelationId,\n    Decision,\n    ResponseCode,\n    ApiId,\n    ApiRevision,\n    OperationId,\n    ProductId,\n    ApimSubscriptionId,\n    CallerIpAddress,\n    TotalTime\n| order by TimeGenerated desc\n| take 200",
+        "size": 0,
+        "title": "Audit metadata trail",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - audit trail"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ApiManagementGatewayLogs\n| where isempty(\"{ApiIdFilter}\") or ApiId =~ \"{ApiIdFilter}\"\n| summarize\n    Calls = count(),\n    Failures = countif(IsRequestSuccess == false),\n    LastSeen = max(TimeGenerated)\n    by ApiId, ApiRevision\n| order by ApiId asc, Calls desc",
+        "size": 0,
+        "title": "API version and revision adoption",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table"
+      },
+      "name": "query - revision adoption"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let payloadColumns = dynamic([\n    \"RequestBody\", \"ResponseBody\", \"BackendRequestBody\", \"BackendResponseBody\",\n    \"RequestMessages\", \"ResponseMessages\"]);\nApiManagementGatewayLogs\n| take 1\n| extend AvailableColumns = bag_keys(pack_all())\n| mv-expand ColumnName = AvailableColumns to typeof(string)\n| where ColumnName in (payloadColumns)\n| summarize PayloadColumnsPresent = count()\n| extend Check = \"Payload capture disabled\", Expected = 0",
+        "size": 0,
+        "title": "Payload capture confirmation",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "description": "PayloadColumnsPresent must stay 0. A non zero value means message content logging was enabled somewhere in the diagnostic settings and should be treated as a finding."
+      },
+      "name": "query - payload guardrail"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "---\n\nEvery tile above corresponds to a numbered block in `monitoring/queries.kql`. Response headers seen during the session map to telemetry as follows: `X-Correlation-Id` to `CorrelationId`, `X-Demo-Caller-Role` to the `callerRole` trace property, `X-Demo-Cache` to the gateway `Cache` column for `getDocumentById` only, `X-Demo-Tokens-Consumed` to the token metrics, and `X-Api-Revision` to `ApiRevision`.\n\nPayload and message content logging is expected to stay disabled. The last tile in the audit section confirms that rather than assuming it."
+      },
+      "name": "text - footer"
+    }
+  ],
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "styleSettings": {}
+}

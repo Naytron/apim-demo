@@ -1,0 +1,65 @@
+<policies>
+  <!--
+      Azure API Management demonstration - Products API, getProductsApiHealth operation policy.
+
+      Type:   FULL POLICY DOCUMENT. Applied to the getProductsApiHealth operation as a
+              Microsoft.ApiManagement/service/apis/operations/policies resource, format rawxml.
+      Scope:  Operation
+
+      Health probes are anonymous on purpose. They require neither a Microsoft Entra access token
+      nor an API Management subscription key, so a failed probe is unambiguous and is never
+      confused with a credential problem. The API scope policy skips authentication,
+      authorization, rate limiting, and contract validation for this operation only.
+
+      The version field reports the contract version published in
+      apis\products-api.openapi.json, which is what the HealthStatus example declares. The path
+      version segment is reported separately in the X-Api-Version response header.
+  -->
+  <inbound>
+    <base />
+    <return-response>
+      <set-status code="200" reason="OK" />
+      <set-header name="Content-Type" exists-action="override">
+        <value>application/json</value>
+      </set-header>
+      <set-header name="X-Correlation-Id" exists-action="override">
+        <value>@((string)context.Variables["demoCorrelationId"])</value>
+      </set-header>
+      <set-header name="X-Api-Version" exists-action="override">
+        <value>@(string.IsNullOrEmpty(context.Api.Version) ? "v1" : context.Api.Version)</value>
+      </set-header>
+      <set-header name="X-Api-Revision" exists-action="override">
+        <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+      </set-header>
+      <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+        <value>true</value>
+      </set-header>
+      <set-header name="X-Content-Type-Options" exists-action="override">
+        <value>nosniff</value>
+      </set-header>
+      <set-header name="Cache-Control" exists-action="override">
+        <value>no-store</value>
+      </set-header>
+      <set-body>@{
+          var payload = new JObject();
+          payload["status"] = "ok";
+          payload["api"] = "products-api";
+          payload["version"] = "1.0.0";
+          payload["revision"] = string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision;
+          payload["mode"] = "live";
+          payload["checkedAt"] = DateTime.UtcNow.ToString("o");
+          payload["syntheticData"] = true;
+          return payload.ToString(Newtonsoft.Json.Formatting.None);
+      }</set-body>
+    </return-response>
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "template": "apim-demo-fallback-assistant-research",
+    "version": "1.0.0",
+    "syntheticData": true,
+    "disclaimer": "SYNTHETIC DEMONSTRATION CONTENT. Answers are assembled from fictional document records and are not a business decision."
+  },
+  "template": {
+    "answerIdPrefix": "res-demo-",
+    "opening": "The synthetic record set was searched for the {role} role. Matching entries used for grounding: {documentCount}.",
+    "sentencePattern": "{title} states: {excerpt} [{documentId}]",
+    "withheldNotice": "Additional matching entries are restricted for the {role} role, so no statement about that material can be supported. Withheld entries: {withheldCount}.",
+    "closing": "Every statement above is grounded in the generated sample records that are cited inline.",
+    "groundingThreshold": 0.8,
+    "cacheTtlSeconds": 120,
+    "model": {
+      "deploymentName": "apim-demo-chat",
+      "selectedAtDeployment": true,
+      "note": "The model and version are selected by runtime discovery during deployment. The fallback server does not call a model."
+    },
+    "safetyCategoriesChecked": ["hate", "selfHarm", "sexual", "violence", "jailbreak"],
+    "disclaimer": "SYNTHETIC DEMONSTRATION CONTENT. Generated from fictional product records. A person must review this output before it is used."
+  }
+}

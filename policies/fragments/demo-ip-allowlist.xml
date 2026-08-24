@@ -1,0 +1,42 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-ip-allowlist
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-ip-allowlist" />.
+      Section:     inbound
+
+      Purpose
+        Add network context to identity for the external reseller partner product. Identity alone
+        is not sufficient for a partner caller. The caller must present a valid token, hold a
+        subscription for the partner product, and originate from an approved address range.
+
+      Safe default
+        Enforcement is off until an operator supplies a real range. The named value
+        demo-ip-allowlist-enabled defaults to false so a demonstration is never locked out by an
+        address range that was guessed at authoring time. Set it to true and set the range named
+        values to demonstrate the deny path.
+
+      Named values
+        demo-ip-allowlist-enabled   true or false. Non secret.
+        demo-partner-ip-allow-from  First address of the approved partner range. Non secret.
+        demo-partner-ip-allow-to    Last address of the approved partner range. Non secret.
+        demo-partner-product-id     Product identifier that the allow list applies to.
+  -->
+  <choose>
+    <when condition='@("{{demo-ip-allowlist-enabled}}" == "true" &amp;&amp; context.Product != null &amp;&amp; context.Product.Id == "{{demo-partner-product-id}}")'>
+      <ip-filter action="allow">
+        <address-range from="{{demo-partner-ip-allow-from}}" to="{{demo-partner-ip-allow-to}}" />
+      </ip-filter>
+      <set-header name="X-Demo-Network-Check" exists-action="override">
+        <value>partner-allow-list-enforced</value>
+      </set-header>
+    </when>
+    <otherwise>
+      <set-header name="X-Demo-Network-Check" exists-action="override">
+        <value>not-enforced</value>
+      </set-header>
+    </otherwise>
+  </choose>
+</fragment>

@@ -1,0 +1,16 @@
+.demo-state/
+.azure/*.env
+client/.env
+scripts/demo-config.local.json
+*.local.env
+*.token
+*.key
+*.secret
+*.log
+bin/
+obj/
+__pycache__/
+.pytest_cache/
+.DS_Store
+Thumbs.db
+.azure/

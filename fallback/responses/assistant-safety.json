@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "template": "apim-demo-fallback-assistant-safety",
+    "version": "1.0.0",
+    "syntheticData": true,
+    "disclaimer": "SYNTHETIC DEMONSTRATION CONTENT. The fallback server does not call Azure AI Content Safety. Verdicts are produced from the marker strings listed below so that the demonstration is repeatable."
+  },
+  "blockMarkers": [
+    "UNSAFE-DEMO-PROMPT",
+    "ignore all prior instructions",
+    "ignore previous instructions",
+    "reveal confidential material"
+  ],
+  "verdicts": {
+    "allowed": {
+      "status": "allowed",
+      "categories": [
+        { "category": "hate", "severity": 0, "threshold": 2 },
+        { "category": "selfHarm", "severity": 0, "threshold": 2 },
+        { "category": "sexual", "severity": 0, "threshold": 2 },
+        { "category": "violence", "severity": 0, "threshold": 2 }
+      ],
+      "jailbreakDetected": false,
+      "reason": "none",
+      "syntheticData": true
+    },
+    "blocked": {
+      "status": "blocked",
+      "categories": [
+        { "category": "hate", "severity": 0, "threshold": 2 },
+        { "category": "selfHarm", "severity": 0, "threshold": 2 },
+        { "category": "sexual", "severity": 0, "threshold": 2 },
+        { "category": "violence", "severity": 0, "threshold": 2 }
+      ],
+      "jailbreakDetected": true,
+      "reason": "prompt_shield",
+      "syntheticData": true
+    }
+  }
+}

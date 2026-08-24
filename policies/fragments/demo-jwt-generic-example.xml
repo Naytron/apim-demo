@@ -1,0 +1,74 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-jwt-generic-example
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+      Section:     inbound
+
+      Status
+        REFERENCE EXAMPLE. This fragment is deployed so that it can be shown and compared in the
+        portal, but it is deliberately not included by any API policy in this package. The
+        demonstration validates Microsoft Entra tokens with the first party
+        validate-azure-ad-token policy in the demo-entra-validation fragment.
+
+      Purpose
+        Show the provider neutral validate-jwt equivalent, configured so that it is a drop in
+        substitute for demo-entra-validation rather than a differently behaving alternative.
+        Swapping one include-fragment reference for the other is the only change required.
+
+      Token version, and why the named values below are already correct for it
+        This package standardizes on Microsoft Entra v2 access tokens, so the API app
+        registration sets requestedAccessTokenVersion to 2. That has two consequences that this
+        fragment has to match exactly, and both are already carried by named values:
+
+          issuer    An Entra v2 access token carries iss = <login endpoint>/<tenant id>/v2.0.
+                    demo-token-issuer is built from the v2.0 tenant endpoint.
+          audience  With v2 tokens the aud claim is the application (client) ID GUID of the API
+                    registration, not its api:// identifier URI. demo-api-audience holds that
+                    GUID. Do not substitute the identifier URI here, because a v2 token will
+                    never present it and validation would fail closed on every request.
+
+          metadata  demo-oidc-metadata-url points at the v2.0 discovery document, so the signing
+                    keys and the issuer advertised by discovery agree with the value above.
+
+        Unlike validate-azure-ad-token, validate-jwt does not resolve Microsoft Entra endpoints
+        implicitly, which is why the issuer and the discovery URL are stated explicitly.
+
+      Substituting a different identity provider
+        Point demo-oidc-metadata-url at that provider's discovery document and set
+        demo-token-issuer and demo-api-audience to the values that provider stamps into its
+        tokens. The role claim contract below does not change, so demo-role-authorization and
+        every downstream policy keep working unmodified.
+
+      Named values
+        demo-oidc-metadata-url   OpenID Connect discovery document URL. Non secret.
+        demo-token-issuer        Expected iss claim value. Non secret.
+        demo-api-audience        Expected aud claim value. Non secret.
+  -->
+  <validate-jwt
+      header-name="Authorization"
+      failed-validation-httpcode="401"
+      failed-validation-error-message="Unauthorized. A valid access token is required for this operation."
+      require-expiration-time="true"
+      require-scheme="Bearer"
+      require-signed-tokens="true"
+      clock-skew="300"
+      output-token-variable-name="demoJwt">
+    <openid-config url="{{demo-oidc-metadata-url}}" />
+    <issuers>
+      <issuer>{{demo-token-issuer}}</issuer>
+    </issuers>
+    <audiences>
+      <audience>{{demo-api-audience}}</audience>
+    </audiences>
+    <required-claims>
+      <claim name="roles" match="any">
+        <value>ProductAdmin</value>
+        <value>ProductEditor</value>
+        <value>Partner.Read</value>
+        <value>ReadOnly</value>
+      </claim>
+    </required-claims>
+  </validate-jwt>
+</fragment>

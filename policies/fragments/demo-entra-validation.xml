@@ -1,0 +1,60 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-entra-validation
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-entra-validation" />.
+      Section:     inbound
+
+      Purpose
+        Validate the caller supplied Microsoft Entra ID access token with the first party
+        validate-azure-ad-token policy. Signature, issuer, expiry, audience, and the accepted
+        client application are all checked at the gateway before any backend work happens.
+        The decoded token is placed in the demoJwt context variable for the role authorization
+        fragment. The caller token is terminated here and is never forwarded to a backend.
+
+      Named values
+        demo-entra-tenant-id        Microsoft Entra tenant identifier. Non secret placeholder
+                                    supplied at deployment time.
+        demo-entra-client-app-id    Application (client) id of the public client used by the
+                                    demonstration device code flow. Non secret placeholder.
+        demo-api-audience           Expected audience value of the access token. Non secret
+                                    placeholder.
+
+      Token version
+        This package standardizes on Microsoft Entra v2 access tokens. The API app registration
+        sets requestedAccessTokenVersion to 2, so the aud claim carries the application (client)
+        ID GUID of the API registration rather than its api:// identifier URI, and the iss claim
+        is the v2.0 tenant endpoint. The demo-api-audience named value therefore holds a GUID.
+        validate-azure-ad-token resolves Microsoft Entra signing keys itself, so no issuer or
+        metadata URL is configured here.
+
+      Role claim contract
+        The accepted role values match data\products.json metadata.roleModel and the RoleName
+        enumeration published by every contract in apis\.
+
+      The Microsoft Entra application registrations are created outside this template.
+  -->
+  <validate-azure-ad-token
+      tenant-id="{{demo-entra-tenant-id}}"
+      header-name="Authorization"
+      failed-validation-httpcode="401"
+      failed-validation-error-message="Unauthorized. A valid Microsoft Entra access token is required for this operation."
+      output-token-variable-name="demoJwt">
+    <client-application-ids>
+      <application-id>{{demo-entra-client-app-id}}</application-id>
+    </client-application-ids>
+    <audiences>
+      <audience>{{demo-api-audience}}</audience>
+    </audiences>
+    <required-claims>
+      <claim name="roles" match="any">
+        <value>ProductAdmin</value>
+        <value>ProductEditor</value>
+        <value>Partner.Read</value>
+        <value>ReadOnly</value>
+      </claim>
+    </required-claims>
+  </validate-azure-ad-token>
+</fragment>

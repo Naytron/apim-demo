@@ -1,0 +1,411 @@
+<policies>
+  <!--
+      Azure API Management demonstration - Document Search API, searchDocuments operation policy.
+
+      Type:   FULL POLICY DOCUMENT. Applied to the searchDocuments operation as a
+              Microsoft.ApiManagement/service/apis/operations/policies resource, format rawxml.
+      Scope:  Operation
+
+      Shows
+        1. A friendly search facade. The published contract is POST /search with a small request
+           body that a person can read. The gateway turns that into the Azure AI Search POST
+           document search call, replacing the request body and the path while the method stays
+           POST. No part of the Azure AI Search request shape appears in the published contract,
+           and no separate query string style request is offered.
+        2. A mandatory authorization filter derived from validated token claims. The caller
+           cannot send a filter. Any attempt to send one is rejected with 400 before the backend
+           is contacted. The filter is composed by the gateway from the role claim only.
+        3. A cache key scoped to the caller, the resolved role, the API revision, and the full
+           normalized query. Two callers with different roles can never share a cache entry, so
+           caching can never leak a record across a classification boundary.
+
+           cache-lookup-value and cache-store-value are used here rather than cache-lookup and
+           cache-store, and the reason is the request shape rather than the tier. Standard
+           response caching applies to every tier, including Standard v2, but API Management
+           performs it for HTTP GET requests only and keys it on the request URL plus the
+           headers and query parameters named in vary-by elements. This operation is a POST
+           whose query text, product filter, and result count live in the request body, so the
+           only correct key has to be composed in policy. The getDocumentById operation is a GET
+           and uses standard cache-lookup and cache-store instead.
+        4. Response shaping and redaction. Internal index fields, scoring internals, and document
+           bodies are removed unless the caller role is permitted to see them.
+        5. Safe errors. A backend failure never returns backend text to the caller.
+
+      Backend authentication
+        The Azure AI Search token is obtained by the API scope policy with
+        authentication-managed-identity for the https://search.azure.com audience.
+  -->
+  <inbound>
+    <base />
+    <set-variable name="demoRejectedControls" value='@{
+        var reserved = new [] { "filter", "$filter", "select", "$select", "searchFields", "scoringProfile", "orderby", "$orderby", "queryType", "facets", "minimumCoverage", "sessionId", "scoringParameters" };
+        var found = new System.Collections.Generic.List&lt;string&gt;();
+        foreach (var name in reserved) {
+            if (context.Request.Url.Query.ContainsKey(name)) { found.Add(name); }
+        }
+        if (context.Request.Body != null) {
+            try {
+                var body = context.Request.Body.As&lt;JObject&gt;(true);
+                if (body != null) {
+                    foreach (var name in reserved) {
+                        if (body[name] != null) { found.Add(name); }
+                    }
+                }
+            } catch (Exception) {
+                return "invalid_json";
+            }
+        }
+        return string.Join(",", found);
+    }' />
+    <choose>
+      <when condition='@(!string.IsNullOrEmpty((string)context.Variables["demoRejectedControls"]))'>
+        <return-response>
+          <set-status code="400" reason="Bad Request" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="X-Correlation-Id" exists-action="override">
+            <value>@((string)context.Variables["demoCorrelationId"])</value>
+          </set-header>
+          <set-header name="X-Api-Revision" exists-action="override">
+            <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+          </set-header>
+          <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+            <value>true</value>
+          </set-header>
+          <set-body>@{
+              var rejected = (string)context.Variables["demoRejectedControls"];
+              var error = new JObject();
+              if (rejected == "invalid_json") {
+                  error["code"] = "invalid_request";
+                  error["message"] = "The request body could not be read as application/json.";
+              } else {
+                  error["code"] = "validation_failed";
+                  error["message"] = "Search control properties are not accepted from callers. The authorization filter is built by the gateway from validated token claims.";
+                  var details = new JArray();
+                  foreach (var name in rejected.Split(&apos;,&apos;)) {
+                      var detail = new JObject();
+                      detail["field"] = name;
+                      detail["issue"] = "not_accepted_from_caller";
+                      detail["expected"] = "omit this property";
+                      details.Add(detail);
+                  }
+                  error["details"] = details;
+              }
+              error["target"] = "searchDocuments";
+              error["correlationId"] = (string)context.Variables["demoCorrelationId"];
+              error["syntheticData"] = true;
+              var envelope = new JObject();
+              envelope["error"] = error;
+              return envelope.ToString(Newtonsoft.Json.Formatting.None);
+          }</set-body>
+        </return-response>
+      </when>
+    </choose>
+    <set-variable name="demoSearchRequest" value='@{
+        var query = context.Request.Url.Query;
+        JObject body = null;
+        if (context.Request.Body != null) {
+            body = context.Request.Body.As&lt;JObject&gt;(true);
+        }
+
+        // Each field is read from the JSON request body, falling back to a query string
+        // parameter of the same name when one is present. The published contract is POST
+        // /search with a JSON body, so the fallback is tolerance for a caller that also pins a
+        // value on the query string, not a second supported request style. The reads are
+        // written out rather than factored into a delegate because System.Func is not an
+        // allowed type in API Management policy expressions.
+        var text = body != null &amp;&amp; body["query"] != null
+            ? (string)body["query"]
+            : query.GetValueOrDefault("query", string.Empty);
+        if (string.IsNullOrWhiteSpace(text)) { text = query.GetValueOrDefault("q", string.Empty); }
+        text = text.Trim();
+
+        var productIdText = body != null &amp;&amp; body["productId"] != null
+            ? (string)body["productId"]
+            : query.GetValueOrDefault("productId", string.Empty);
+        var documentTypeText = body != null &amp;&amp; body["documentType"] != null
+            ? (string)body["documentType"]
+            : query.GetValueOrDefault("documentType", string.Empty);
+        var topText = body != null &amp;&amp; body["top"] != null
+            ? body["top"].ToString()
+            : query.GetValueOrDefault("top", "5");
+        var skipText = body != null &amp;&amp; body["skip"] != null
+            ? body["skip"].ToString()
+            : query.GetValueOrDefault("skip", "0");
+        var includeContentText = body != null &amp;&amp; body["includeContent"] != null
+            ? body["includeContent"].ToString()
+            : query.GetValueOrDefault("includeContent", "false");
+        var semanticRankingText = body != null &amp;&amp; body["semanticRanking"] != null
+            ? body["semanticRanking"].ToString()
+            : query.GetValueOrDefault("semanticRanking", "true");
+        var bypassCacheText = body != null &amp;&amp; body["bypassCache"] != null
+            ? body["bypassCache"].ToString()
+            : query.GetValueOrDefault("bypassCache", "false");
+
+        int top;
+        if (!int.TryParse(topText, out top)) { top = 5; }
+        if (top &lt; 1) { top = 1; }
+        if (top &gt; 25) { top = 25; }
+
+        int skip;
+        if (!int.TryParse(skipText, out skip)) { skip = 0; }
+        if (skip &lt; 0) { skip = 0; }
+        if (skip &gt; 100) { skip = 100; }
+
+        var normalized = new JObject();
+        normalized["query"] = text;
+        normalized["productId"] = productIdText;
+        normalized["documentType"] = documentTypeText;
+        normalized["top"] = top;
+        normalized["skip"] = skip;
+        normalized["includeContent"] = includeContentText.Equals("true", StringComparison.OrdinalIgnoreCase);
+        normalized["semanticRanking"] = !semanticRankingText.Equals("false", StringComparison.OrdinalIgnoreCase);
+        normalized["bypassCache"] = bypassCacheText.Equals("true", StringComparison.OrdinalIgnoreCase);
+        return normalized.ToString(Newtonsoft.Json.Formatting.None);
+    }' />
+    <set-variable name="demoSearchFilter" value='@{
+        var request = JObject.Parse((string)context.Variables["demoSearchRequest"]);
+        var quote = "&apos;";
+        var clauses = new System.Collections.Generic.List&lt;string&gt;();
+        clauses.Add((string)context.Variables["demoBaseSearchFilter"]);
+
+        var productId = (string)request["productId"];
+        if (!string.IsNullOrWhiteSpace(productId)) {
+            clauses.Add("productId eq " + quote + productId.Replace(quote, quote + quote) + quote);
+        }
+        var documentType = (string)request["documentType"];
+        if (!string.IsNullOrWhiteSpace(documentType)) {
+            clauses.Add("documentType eq " + quote + documentType.Replace(quote, quote + quote) + quote);
+        }
+        return string.Join(" and ", clauses);
+    }' />
+    <choose>
+      <when condition='@{
+          var request = JObject.Parse((string)context.Variables["demoSearchRequest"]);
+          var text = (string)request["query"];
+          return string.IsNullOrWhiteSpace(text) || text.Length &lt; 2 || text.Length &gt; 200;
+      }'>
+        <return-response>
+          <set-status code="400" reason="Bad Request" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="X-Correlation-Id" exists-action="override">
+            <value>@((string)context.Variables["demoCorrelationId"])</value>
+          </set-header>
+          <set-header name="X-Api-Revision" exists-action="override">
+            <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+          </set-header>
+          <set-body>@{
+              var error = new JObject();
+              error["code"] = "validation_failed";
+              error["message"] = "The query property is required and must be between 2 and 200 characters.";
+              error["target"] = "searchDocuments";
+              error["correlationId"] = (string)context.Variables["demoCorrelationId"];
+              error["syntheticData"] = true;
+              var envelope = new JObject();
+              envelope["error"] = error;
+              return envelope.ToString(Newtonsoft.Json.Formatting.None);
+          }</set-body>
+        </return-response>
+      </when>
+    </choose>
+    <set-variable name="demoCacheKey" value='@{
+        var request = JObject.Parse((string)context.Variables["demoSearchRequest"]);
+        var parts = new [] {
+            "document-search",
+            context.Api.Revision ?? "1",
+            (string)context.Variables["demoCallerObjectId"],
+            (string)context.Variables["demoCallerRole"],
+            (string)context.Variables["demoSearchFilter"],
+            ((string)request["query"]).ToLowerInvariant(),
+            ((int)request["top"]).ToString(),
+            ((int)request["skip"]).ToString(),
+            ((bool)request["includeContent"]).ToString(),
+            ((bool)request["semanticRanking"]).ToString()
+        };
+        return string.Join("|", parts);
+    }' />
+    <choose>
+      <when condition='@(!(bool)JObject.Parse((string)context.Variables["demoSearchRequest"])["bypassCache"])'>
+        <cache-lookup-value
+            key='@((string)context.Variables["demoCacheKey"])'
+            variable-name="demoCachedSearch"
+            caching-type="internal" />
+      </when>
+    </choose>
+    <choose>
+      <when condition='@(context.Variables.ContainsKey("demoCachedSearch"))'>
+        <return-response>
+          <set-status code="200" reason="OK" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="X-Correlation-Id" exists-action="override">
+            <value>@((string)context.Variables["demoCorrelationId"])</value>
+          </set-header>
+          <set-header name="X-Api-Revision" exists-action="override">
+            <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+          </set-header>
+          <set-header name="X-Demo-Caller-Role" exists-action="override">
+            <value>@((string)context.Variables["demoCallerRole"])</value>
+          </set-header>
+          <set-header name="X-Demo-Cache" exists-action="override">
+            <value>HIT</value>
+          </set-header>
+          <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+            <value>true</value>
+          </set-header>
+          <set-header name="X-Content-Type-Options" exists-action="override">
+            <value>nosniff</value>
+          </set-header>
+          <set-body>@((string)context.Variables["demoCachedSearch"])</set-body>
+        </return-response>
+      </when>
+    </choose>
+    <rewrite-uri template="/indexes/{{demo-search-index-name}}/docs/search?api-version={{demo-search-api-version}}" copy-unmatched-params="false" />
+    <set-header name="Content-Type" exists-action="override">
+      <value>application/json</value>
+    </set-header>
+    <set-header name="Accept" exists-action="override">
+      <value>application/json</value>
+    </set-header>
+    <set-header name="X-Correlation-Id" exists-action="override">
+      <value>@((string)context.Variables["demoCorrelationId"])</value>
+    </set-header>
+    <set-body>@{
+        var request = JObject.Parse((string)context.Variables["demoSearchRequest"]);
+        var searchBody = new JObject();
+        searchBody["search"] = (string)request["query"];
+        searchBody["searchMode"] = "any";
+        searchBody["filter"] = (string)context.Variables["demoSearchFilter"];
+        searchBody["top"] = (int)request["top"];
+        searchBody["skip"] = (int)request["skip"];
+        searchBody["count"] = true;
+        // The document body is projected out of the query itself when the caller role may not
+        // see it, so restricted content never leaves the index rather than being retrieved and
+        // then discarded by the gateway.
+        var role = (string)context.Variables["demoCallerRole"];
+        var mayReadContent = (bool)request["includeContent"] &amp;&amp; (role == "ProductAdmin" || role == "ProductEditor");
+        searchBody["select"] = mayReadContent
+            ? "documentId,productId,productName,title,documentType,source,excerpt,content,classification,accessLevel,publishedDate,ingestedDate,tags,syntheticData"
+            : "documentId,productId,productName,title,documentType,source,excerpt,classification,accessLevel,publishedDate,ingestedDate,tags,syntheticData";
+        searchBody["scoringProfile"] = "{{demo-search-scoring-profile}}";
+        if ((bool)request["semanticRanking"] &amp;&amp; "{{demo-search-semantic-enabled}}" == "true") {
+            searchBody["queryType"] = "semantic";
+            searchBody["semanticConfiguration"] = "{{demo-search-semantic-configuration}}";
+        } else {
+            searchBody["queryType"] = "simple";
+        }
+        return searchBody.ToString(Newtonsoft.Json.Formatting.None);
+    }</set-body>
+  </inbound>
+  <backend>
+    <forward-request timeout="20" />
+  </backend>
+  <outbound>
+    <base />
+    <choose>
+      <when condition="@(context.Response.StatusCode == 200)">
+        <set-variable name="demoShapedSearch" value='@{
+            var request = JObject.Parse((string)context.Variables["demoSearchRequest"]);
+            var role = (string)context.Variables["demoCallerRole"];
+            var maxLevel = (int)context.Variables["demoMaxAccessLevel"];
+            var includeContent = (bool)request["includeContent"] &amp;&amp; (role == "ProductAdmin" || role == "ProductEditor");
+            var raw = context.Response.Body.As&lt;JObject&gt;(true);
+
+            var hits = new JArray();
+            var source = raw["value"] as JArray;
+            if (source != null) {
+                foreach (var item in source) {
+                    var doc = (JObject)item;
+                    var level = doc["accessLevel"] != null ? (int)doc["accessLevel"] : 99;
+                    if (level &gt; maxLevel) { continue; }
+
+                    var hit = new JObject();
+                    hit["documentId"] = doc["documentId"];
+                    hit["productId"] = doc["productId"];
+                    hit["productName"] = doc["productName"];
+                    hit["title"] = doc["title"];
+                    hit["documentType"] = doc["documentType"];
+                    hit["source"] = doc["source"];
+                    var excerpt = doc["excerpt"] != null ? (string)doc["excerpt"] : string.Empty;
+                    if (excerpt.Length &gt; 600) { excerpt = excerpt.Substring(0, 600); }
+                    hit["excerpt"] = excerpt;
+                    if (includeContent &amp;&amp; doc["content"] != null) {
+                        var content = (string)doc["content"];
+                        if (content.Length &gt; 4000) { content = content.Substring(0, 4000); }
+                        hit["content"] = content;
+                    }
+                    hit["classification"] = doc["classification"];
+                    hit["accessLevel"] = level;
+                    hit["score"] = doc["@search.rerankerScore"] != null ? doc["@search.rerankerScore"] : doc["@search.score"];
+                    hit["publishedDate"] = doc["publishedDate"];
+                    hit["ingestedDate"] = doc["ingestedDate"];
+                    hit["tags"] = doc["tags"];
+                    hit["syntheticData"] = true;
+                    hits.Add(hit);
+                }
+            }
+
+            var totalCount = raw["@odata.count"] != null ? (int)raw["@odata.count"] : hits.Count;
+            var cache = new JObject();
+            cache["status"] = (bool)request["bypassCache"] ? "BYPASS" : "MISS";
+            cache["ttlSeconds"] = int.Parse("{{demo-cache-duration-seconds}}");
+
+            var payload = new JObject();
+            payload["value"] = hits;
+            payload["count"] = hits.Count;
+            payload["totalCount"] = totalCount;
+            payload["callerRole"] = role;
+            payload["filterApplied"] = (string)context.Variables["demoSearchFilter"];
+            payload["cache"] = cache;
+            payload["searchDurationMs"] = (int)context.Elapsed.TotalMilliseconds;
+            payload["syntheticData"] = true;
+            payload["disclaimer"] = "SYNTHETIC DEMONSTRATION DATA. All values are fictional.";
+            return payload.ToString(Newtonsoft.Json.Formatting.None);
+        }' />
+        <choose>
+          <when condition='@(!(bool)JObject.Parse((string)context.Variables["demoSearchRequest"])["bypassCache"])'>
+            <cache-store-value
+                key='@((string)context.Variables["demoCacheKey"])'
+                value='@((string)context.Variables["demoShapedSearch"])'
+                duration="{{demo-cache-duration-seconds}}"
+                caching-type="internal" />
+          </when>
+        </choose>
+        <set-body>@((string)context.Variables["demoShapedSearch"])</set-body>
+        <set-header name="X-Demo-Cache" exists-action="override">
+          <value>@((bool)JObject.Parse((string)context.Variables["demoSearchRequest"])["bypassCache"] ? "BYPASS" : "MISS")</value>
+        </set-header>
+        <set-header name="X-Demo-Transform" exists-action="override">
+          <value>demo-search-request-to-azure-search-post</value>
+        </set-header>
+      </when>
+      <otherwise>
+        <set-body>@{
+            var error = new JObject();
+            error["code"] = "backend_unavailable";
+            error["message"] = "The product document index could not be queried. No backend detail is returned by design.";
+            error["target"] = "searchDocuments";
+            error["correlationId"] = (string)context.Variables["demoCorrelationId"];
+            error["syntheticData"] = true;
+            var envelope = new JObject();
+            envelope["error"] = error;
+            return envelope.ToString(Newtonsoft.Json.Formatting.None);
+        }</set-body>
+        <set-status code="502" reason="Bad Gateway" />
+      </otherwise>
+    </choose>
+    <set-header name="Content-Type" exists-action="override">
+      <value>application/json</value>
+    </set-header>
+    <set-header name="OData-Version" exists-action="delete" />
+    <set-header name="request-id" exists-action="delete" />
+    <set-header name="elapsed-time" exists-action="delete" />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

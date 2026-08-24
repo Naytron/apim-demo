@@ -1,0 +1,40 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-rate-limit-quota
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-rate-limit-quota" />.
+      Section:     inbound
+
+      Purpose
+        Protect the synthetic backends and make consumption controls visible in the demonstration.
+        The short window rate limit produces a 429 quickly enough to show live. The longer window
+        quota shows the entitlement conversation that follows.
+
+        The counter key is the subscription identifier when a subscription resolved, otherwise the
+        caller address. The API name is appended so that one noisy API cannot exhaust the budget
+        of another API held by the same subscription.
+
+        The 429 responses published in apis\ also declare X-RateLimit-Reset. rate-limit-by-key has
+        no attribute for a reset header, so the demo-error-envelope fragment derives it from
+        Retry-After on the error path.
+
+      Named values
+        demo-rate-limit-calls    Calls allowed inside the renewal period. Non secret.
+        demo-rate-limit-period   Renewal period in seconds. Non secret.
+        demo-quota-calls         Calls allowed inside the quota period. Non secret.
+        demo-quota-period        Quota renewal period in seconds. Non secret.
+  -->
+  <rate-limit-by-key
+      calls="{{demo-rate-limit-calls}}"
+      renewal-period="{{demo-rate-limit-period}}"
+      counter-key='@((context.Subscription != null ? context.Subscription.Id : context.Request.IpAddress) + "|" + context.Api.Name)'
+      retry-after-header-name="Retry-After"
+      remaining-calls-header-name="X-RateLimit-Remaining"
+      total-calls-header-name="X-RateLimit-Limit" />
+  <quota-by-key
+      calls="{{demo-quota-calls}}"
+      renewal-period="{{demo-quota-period}}"
+      counter-key='@(context.Subscription != null ? context.Subscription.Id : context.Request.IpAddress)' />
+</fragment>

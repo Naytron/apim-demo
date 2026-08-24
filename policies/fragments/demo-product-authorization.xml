@@ -1,0 +1,181 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-product-authorization
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-product-authorization" />.
+      Section:     inbound
+      Requires:    demo-role-authorization must run first so that demoCallerRole,
+                   demoMaxAccessLevel, and demoPartnerOnly exist.
+                   demo-product-catalog must run first so that demoProductCatalog exists.
+                   The calling operation policy must set demoRequestedProductId.
+
+      Purpose
+        Resolve one product level authorization decision so that every operation that reads a
+        product, or anything that hangs off a product, reaches the same verdict for the same
+        caller. Keeping the decision in one fragment is what stops the detail operation and the
+        document listing operation from drifting apart, and it is why a caller who is denied the
+        parent product can never enumerate that product's documents.
+
+      ORDERED DECISION MODEL
+
+      The order matters, because more than one rule can be true at once and the published
+      contract expects the most specific reason to win.
+
+        0. not_found                 The identifier is well formed but no synthetic product
+                                     carries it. 404. Checked first so that an authorization
+                                     code can never confirm the existence of a record.
+        1. confidential_admin_only   Confidential material, access level 4, requested by any role
+                                     other than ProductAdmin. 403 insufficient_role. This runs
+                                     before the classification comparison on purpose: for a
+                                     ProductEditor the level comparison would also fail, and the
+                                     contract reports confidential handling as a role limit
+                                     rather than as a classification limit.
+        2. classification_above_role The record access level is above the caller maximum.
+                                     403 classification_denied.
+        3. partner_scope             Partner.Read requested a product that is not partner shared.
+                                     403 partner_scope_denied. Reached only when the record is
+                                     within the partner classification ceiling, so the reason
+                                     really is scope rather than classification.
+        4. role_not_allowed          The caller role is not on the record allowed role list.
+                                     403 insufficient_role. General backstop for a record whose
+                                     classification is low enough but whose allowed role list
+                                     does not name the caller.
+        5. allow                     Every rule passed.
+
+      Outputs
+        demoProductMatch   The matched catalog record as JSON, or an empty string when there is
+                           no match. The caller reuses it instead of scanning the catalog again.
+        demoProductGate    The decision as JSON:
+                             allowed          true or false
+                             status           200, 403, or 404
+                             decision         the rule name from the table above
+                             code             published ErrorResponse code, empty when allowed
+                             message          neutral caller facing message, empty when allowed
+                             target           the requested product identifier
+                             detailField      ErrorDetail.field, empty when there is no detail
+                             detailIssue      ErrorDetail.issue
+                             detailExpected   ErrorDetail.expected
+                             detailReceived   ErrorDetail.received
+
+      Nothing here reads a request header, a query string, or a request body value. Every input
+      is either the validated role claim or the deterministic synthetic catalog.
+  -->
+  <set-variable name="demoProductMatch" value='@{
+      var productId = context.Variables.ContainsKey("demoRequestedProductId")
+          ? (string)context.Variables["demoRequestedProductId"]
+          : string.Empty;
+      if (string.IsNullOrWhiteSpace(productId)) { return string.Empty; }
+      foreach (var item in (JArray)context.Variables["demoProductCatalog"]) {
+          var record = (JObject)item;
+          if (string.Equals((string)record["productId"], productId, StringComparison.OrdinalIgnoreCase)) {
+              return record.ToString(Newtonsoft.Json.Formatting.None);
+          }
+      }
+      return string.Empty;
+  }' />
+  <set-variable name="demoProductGate" value='@{
+      var productId = context.Variables.ContainsKey("demoRequestedProductId")
+          ? (string)context.Variables["demoRequestedProductId"]
+          : string.Empty;
+      var role = (string)context.Variables["demoCallerRole"];
+      var maxLevel = (int)context.Variables["demoMaxAccessLevel"];
+      var partnerOnly = (bool)context.Variables["demoPartnerOnly"];
+      var raw = (string)context.Variables["demoProductMatch"];
+
+      var gate = new JObject();
+      gate["target"] = productId;
+      gate["detailField"] = string.Empty;
+      gate["detailIssue"] = string.Empty;
+      gate["detailExpected"] = string.Empty;
+      gate["detailReceived"] = string.Empty;
+
+      // Decision 0. Existence before authorization, so a 403 never confirms a record exists.
+      if (string.IsNullOrEmpty(raw)) {
+          gate["allowed"] = false;
+          gate["status"] = 404;
+          gate["decision"] = "not_found";
+          gate["code"] = "not_found";
+          gate["message"] = "No synthetic product matches " + productId + ".";
+          return gate.ToString(Newtonsoft.Json.Formatting.None);
+      }
+
+      var match = JObject.Parse(raw);
+      var accessLevel = match["accessLevel"] != null ? (int)match["accessLevel"] : 99;
+      var classification = match["classification"] != null ? (string)match["classification"] : "Confidential";
+      var partnerShared = match["partnerShared"] != null &amp;&amp; (bool)match["partnerShared"];
+
+      var roleAllowed = false;
+      var allowedRoles = new System.Collections.Generic.List&lt;string&gt;();
+      foreach (var allowedRole in (JArray)match["allowedRoles"]) {
+          var name = (string)allowedRole;
+          allowedRoles.Add(name);
+          if (name == role) { roleAllowed = true; }
+      }
+
+      // Decision 1. Confidential material is limited to the product administrator persona.
+      if ((classification == "Confidential" || accessLevel &gt;= 4) &amp;&amp; role != "ProductAdmin") {
+          gate["allowed"] = false;
+          gate["status"] = 403;
+          gate["decision"] = "confidential_admin_only";
+          gate["code"] = "insufficient_role";
+          gate["message"] = "Confidential material is limited to the ProductAdmin role.";
+          gate["detailField"] = "classification";
+          gate["detailIssue"] = "confidential";
+          gate["detailExpected"] = "ProductAdmin";
+          gate["detailReceived"] = role;
+          return gate.ToString(Newtonsoft.Json.Formatting.None);
+      }
+
+      // Decision 2. Record classification above the caller ceiling.
+      if (accessLevel &gt; maxLevel) {
+          gate["allowed"] = false;
+          gate["status"] = 403;
+          gate["decision"] = "classification_above_role";
+          gate["code"] = "classification_denied";
+          gate["message"] = "The " + role + " role cannot read " + classification + " material.";
+          gate["detailField"] = "classification";
+          gate["detailIssue"] = "accessLevel";
+          gate["detailExpected"] = "&lt;= " + maxLevel.ToString();
+          gate["detailReceived"] = accessLevel.ToString();
+          return gate.ToString(Newtonsoft.Json.Formatting.None);
+      }
+
+      // Decision 3. Partner scope.
+      if (partnerOnly &amp;&amp; !partnerShared) {
+          gate["allowed"] = false;
+          gate["status"] = 403;
+          gate["decision"] = "partner_scope";
+          gate["code"] = "partner_scope_denied";
+          gate["message"] = "The " + role + " role can only read partner shared products.";
+          gate["detailField"] = "partnerShared";
+          gate["detailIssue"] = "partnerScope";
+          gate["detailExpected"] = "true";
+          gate["detailReceived"] = "false";
+          return gate.ToString(Newtonsoft.Json.Formatting.None);
+      }
+
+      // Decision 4. Allowed role list backstop.
+      if (!roleAllowed) {
+          gate["allowed"] = false;
+          gate["status"] = 403;
+          gate["decision"] = "role_not_allowed";
+          gate["code"] = "insufficient_role";
+          gate["message"] = "The " + role + " role is not on the allowed role list for this synthetic product.";
+          gate["detailField"] = "allowedRoles";
+          gate["detailIssue"] = "roleNotAllowed";
+          gate["detailExpected"] = string.Join(",", allowedRoles);
+          gate["detailReceived"] = role;
+          return gate.ToString(Newtonsoft.Json.Formatting.None);
+      }
+
+      // Decision 5. Allow.
+      gate["allowed"] = true;
+      gate["status"] = 200;
+      gate["decision"] = "allow";
+      gate["code"] = string.Empty;
+      gate["message"] = string.Empty;
+      return gate.ToString(Newtonsoft.Json.Formatting.None);
+  }' />
+</fragment>

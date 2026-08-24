@@ -1,0 +1,193 @@
+<policies>
+  <!--
+      Azure API Management demonstration - Products API, getProductById operation policy.
+
+      Type:   FULL POLICY DOCUMENT. Applied to the getProductById operation as a
+              Microsoft.ApiManagement/service/apis/operations/policies resource, format rawxml.
+      Scope:  Operation
+
+      Shows
+        1. rewrite-uri from the published path to the canonical backend path.
+        2. A deterministic synthetic mock response.
+        3. One ordered authorization decision, taken by the shared demo-product-authorization
+           fragment, so that the detail read and the document listing can never disagree about
+           whether a caller may see a product.
+        4. Field level, role based redaction. The same identifier returns a different projection
+           for each persona, and the difference is declared in policy rather than implemented
+           separately in every client.
+        5. A distinction that matters to a catalog reviewer. An identifier that does not exist
+           returns 404 before any authorization rule runs, so a 403 never confirms that a record
+           exists. An identifier that exists but fails a rule returns 403 with the specific
+           reason code, and the record body is never assembled.
+
+      ORDERED DECISIONS, resolved by demo-product-authorization
+
+        not_found                 404 not_found
+        confidential_admin_only   403 insufficient_role      Confidential, non ProductAdmin
+        classification_above_role 403 classification_denied  accessLevel above the caller ceiling
+        partner_scope             403 partner_scope_denied   Partner.Read, product not shared
+        role_not_allowed          403 insufficient_role      caller absent from allowedRoles
+        allow                     200
+  -->
+  <inbound>
+    <base />
+    <rewrite-uri template='@("/api/v1/products/" + context.Request.MatchedParameters["productId"])' />
+    <include-fragment fragment-id="demo-product-catalog" />
+    <set-variable name="demoRequestedProductId" value='@(context.Request.MatchedParameters.ContainsKey("productId") ? context.Request.MatchedParameters["productId"] : string.Empty)' />
+    <include-fragment fragment-id="demo-product-authorization" />
+    <set-variable name="demoProductOutcome" value='@{
+        var gate = JObject.Parse((string)context.Variables["demoProductGate"]);
+        var outcome = new JObject();
+
+        if (!(bool)gate["allowed"]) {
+            outcome["status"] = gate["status"];
+            outcome["decision"] = gate["decision"];
+            outcome["code"] = gate["code"];
+            outcome["message"] = gate["message"];
+            outcome["target"] = gate["target"];
+            outcome["detailField"] = gate["detailField"];
+            outcome["detailIssue"] = gate["detailIssue"];
+            outcome["detailExpected"] = gate["detailExpected"];
+            outcome["detailReceived"] = gate["detailReceived"];
+            return outcome.ToString(Newtonsoft.Json.Formatting.None);
+        }
+
+        var match = JObject.Parse((string)context.Variables["demoProductMatch"]);
+        var documents = (JArray)context.Variables["demoDocumentCatalog"];
+        var role = (string)context.Variables["demoCallerRole"];
+        var maxLevel = (int)context.Variables["demoMaxAccessLevel"];
+
+        var visibleDocuments = new JArray();
+        foreach (var documentItem in documents) {
+            var doc = (JObject)documentItem;
+            if ((string)doc["productId"] != (string)match["productId"]) { continue; }
+            if ((int)doc["accessLevel"] &gt; maxLevel) { continue; }
+            var docAllowed = false;
+            foreach (var allowedRole in (JArray)doc["allowedRoles"]) {
+                if ((string)allowedRole == role) { docAllowed = true; break; }
+            }
+            if (docAllowed) { visibleDocuments.Add(doc["documentId"]); }
+        }
+
+        var body = new JObject();
+        body["productId"] = match["productId"];
+        body["name"] = match["name"];
+        body["summary"] = match["summary"];
+        body["lifecycleStatus"] = match["lifecycleStatus"];
+        body["category"] = match["category"];
+        body["launchDate"] = match["launchDate"];
+        body["lastUpdated"] = match["lastUpdated"];
+        body["classification"] = match["classification"];
+        body["accessLevel"] = match["accessLevel"];
+        body["allowedRoles"] = match["allowedRoles"];
+        body["partnerShared"] = match["partnerShared"];
+        body["documentIds"] = visibleDocuments;
+        body["callerRole"] = role;
+
+        var redacted = new JArray();
+        var showOwnership = role == "ProductAdmin" || role == "ProductEditor";
+        var showSpecifications = role == "ProductAdmin" || role == "ProductEditor";
+        var showTags = role != "ReadOnly";
+
+        if (showOwnership) {
+            body["productLine"] = match["productLine"];
+            body["productManager"] = match["productManager"];
+            body["supportEngineer"] = match["supportEngineer"];
+        } else {
+            redacted.Add("productLine");
+            redacted.Add("productManager");
+            redacted.Add("supportEngineer");
+        }
+        if (showSpecifications) { body["specifications"] = match["specifications"]; } else { redacted.Add("specifications"); }
+        if (showTags) { body["tags"] = match["tags"]; } else { redacted.Add("tags"); }
+
+        body["syntheticData"] = true;
+        body["syntheticMarker"] = "SYNTHETIC-DEMO-DATA";
+        body["disclaimer"] = "SYNTHETIC DEMONSTRATION DATA. All values are fictional.";
+
+        outcome["status"] = 200;
+        outcome["decision"] = gate["decision"];
+        outcome["redactedFields"] = redacted;
+        outcome["body"] = body;
+        return outcome.ToString(Newtonsoft.Json.Formatting.None);
+    }' />
+    <return-response>
+      <set-status code='@((int)JObject.Parse((string)context.Variables["demoProductOutcome"])["status"])' reason="Products API mock" />
+      <set-header name="Content-Type" exists-action="override">
+        <value>application/json</value>
+      </set-header>
+      <set-header name="X-Correlation-Id" exists-action="override">
+        <value>@((string)context.Variables["demoCorrelationId"])</value>
+      </set-header>
+      <set-header name="X-Api-Version" exists-action="override">
+        <value>@(string.IsNullOrEmpty(context.Api.Version) ? "v1" : context.Api.Version)</value>
+      </set-header>
+      <set-header name="X-Api-Revision" exists-action="override">
+        <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+      </set-header>
+      <set-header name="X-Demo-Caller-Role" exists-action="override">
+        <value>@((string)context.Variables["demoCallerRole"])</value>
+      </set-header>
+      <set-header name="X-Demo-Authorization-Decision" exists-action="override">
+        <value>@((string)JObject.Parse((string)context.Variables["demoProductOutcome"])["decision"])</value>
+      </set-header>
+      <set-header name="X-Demo-Redacted-Fields" exists-action="override">
+        <value>@{
+            var outcome = JObject.Parse((string)context.Variables["demoProductOutcome"]);
+            if (outcome["redactedFields"] == null) { return "none"; }
+            var names = new System.Collections.Generic.List&lt;string&gt;();
+            foreach (var name in (JArray)outcome["redactedFields"]) { names.Add((string)name); }
+            return names.Count == 0 ? "none" : string.Join(",", names);
+        }</value>
+      </set-header>
+      <set-header name="X-Demo-Backend-Path" exists-action="override">
+        <value>@(context.Request.Url.Path)</value>
+      </set-header>
+      <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+        <value>true</value>
+      </set-header>
+      <set-header name="X-Content-Type-Options" exists-action="override">
+        <value>nosniff</value>
+      </set-header>
+      <set-header name="Cache-Control" exists-action="override">
+        <value>no-store</value>
+      </set-header>
+      <set-body>@{
+          var outcome = JObject.Parse((string)context.Variables["demoProductOutcome"]);
+          if ((int)outcome["status"] == 200) {
+              return ((JObject)outcome["body"]).ToString(Newtonsoft.Json.Formatting.None);
+          }
+
+          var error = new JObject();
+          error["code"] = outcome["code"];
+          error["message"] = outcome["message"];
+          error["target"] = outcome["target"];
+          error["correlationId"] = (string)context.Variables["demoCorrelationId"];
+          if (!string.IsNullOrEmpty((string)outcome["detailField"])) {
+              var detail = new JObject();
+              detail["field"] = outcome["detailField"];
+              detail["issue"] = outcome["detailIssue"];
+              detail["expected"] = outcome["detailExpected"];
+              detail["received"] = outcome["detailReceived"];
+              var details = new JArray();
+              details.Add(detail);
+              error["details"] = details;
+          }
+          error["syntheticData"] = true;
+
+          var envelope = new JObject();
+          envelope["error"] = error;
+          return envelope.ToString(Newtonsoft.Json.Formatting.None);
+      }</set-body>
+    </return-response>
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

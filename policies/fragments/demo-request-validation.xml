@@ -1,0 +1,53 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-request-validation
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-request-validation" />.
+      Section:     inbound
+
+      Purpose
+        Enforce the published OpenAPI contract at the gateway so that malformed or oversized
+        requests never reach a backend service or a language model.
+
+          validate-headers     Checks headers that the contract declares.
+          validate-parameters  Rejects declared query parameters that do not match the contract.
+          validate-content     Bounds the request size and validates the JSON body against the
+                               schema imported from the OpenAPI contract.
+
+        Content validation is applied only to methods that carry a body so that health probes
+        and read operations are not affected. allow-additional-properties is false, which is what
+        rejects a caller supplied filter property on the Document Search contract, because that
+        contract declares additionalProperties false on SearchRequest.
+
+        Validation error detail is captured into context variables for diagnostics. It is never
+        returned verbatim. The demo-error-envelope fragment returns a neutral message instead.
+
+      Named values
+        demo-max-request-bytes   Maximum accepted request body size in bytes. Non secret.
+  -->
+  <validate-headers
+      specified-header-action="ignore"
+      unspecified-header-action="ignore"
+      errors-variable-name="demoHeaderValidationErrors" />
+  <validate-parameters
+      specified-parameter-action="prevent"
+      unspecified-parameter-action="ignore"
+      errors-variable-name="demoParameterValidationErrors">
+    <headers specified-parameter-action="ignore" unspecified-parameter-action="ignore" />
+    <query specified-parameter-action="prevent" unspecified-parameter-action="ignore" />
+    <path specified-parameter-action="prevent" />
+  </validate-parameters>
+  <choose>
+    <when condition='@(context.Request.Method == "POST" || context.Request.Method == "PUT" || context.Request.Method == "PATCH")'>
+      <validate-content
+          unspecified-content-type-action="prevent"
+          max-size="{{demo-max-request-bytes}}"
+          size-exceeded-action="prevent"
+          errors-variable-name="demoContentValidationErrors">
+        <content type="application/json" validate-as="json" action="prevent" allow-additional-properties="false" />
+      </validate-content>
+    </when>
+  </choose>
+</fragment>

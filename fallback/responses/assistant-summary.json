@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "template": "apim-demo-fallback-assistant-summary",
+    "version": "1.0.0",
+    "syntheticData": true,
+    "disclaimer": "SYNTHETIC DEMONSTRATION CONTENT. Summaries are assembled from fictional document records and are not a business decision."
+  },
+  "template": {
+    "summaryIdPrefix": "sum-demo-",
+    "opening": {
+      "brief": "This fictional product is summarized from the synthetic document set entries that the {role} role can read. Entries used: {documentCount}.",
+      "detailed": "This fictional product, {productName}, is summarized in detail from the synthetic document set entries that the {role} role can read. Lifecycle status in the generated record set is {lifecycleStatus}. Entries used: {documentCount}."
+    },
+    "sentencePattern": "{title} reports: {excerpt} [{documentId}]",
+    "withheldNotice": "Additional material for this fictional product is restricted for the {role} role and was not summarized. Withheld entries: {withheldCount}.",
+    "noDocumentsNotice": "No synthetic document set entries for this fictional product are available to the {role} role, so no grounded statement can be made.",
+    "closing": "All statements above describe generated sample records only.",
+    "model": {
+      "deploymentName": "apim-demo-chat",
+      "selectedAtDeployment": true,
+      "note": "The model and version are selected by runtime discovery during deployment. The fallback server does not call a model."
+    },
+    "safetyCategoriesChecked": ["hate", "selfHarm", "sexual", "violence", "jailbreak"],
+    "disclaimer": "SYNTHETIC DEMONSTRATION CONTENT. Generated from fictional product records. A person must review this output before it is used."
+  }
+}

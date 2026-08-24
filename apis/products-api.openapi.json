@@ -1,0 +1,983 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Products API (Demo)",
+    "version": "1.0.0",
+    "description": "SYNTHETIC DEMONSTRATION API. This contract serves fictional product catalog records only. Every product, person, supplier, product line, and document identifier returned by this API is generated sample data. No real catalog records, no real personal data, and no real commercial material are exposed by this API.\n\nThe gateway validates a Microsoft Entra ID access token and an API Management subscription key, derives the caller role from the token role claim, and filters every response by classification and access level. The backend never receives caller credentials.\n\nRoles used by this demonstration are ProductAdmin, ProductEditor, Partner.Read, and ReadOnly. See data/README.md for the full role and classification model.",
+    "termsOfService": "https://example.invalid/apim-demo/terms",
+    "contact": {
+      "name": "API Management demo package",
+      "url": "https://example.invalid/apim-demo"
+    },
+    "license": {
+      "name": "Demonstration sample content",
+      "url": "https://example.invalid/apim-demo/license"
+    },
+    "x-demo-synthetic-data": true,
+    "x-demo-disclaimer": "All request and response examples use fictional identifiers and generated sample values.",
+    "x-demo-api-versioning": {
+      "versioningScheme": "Segment",
+      "versionSetName": "products-api-versions",
+      "currentVersion": "v1",
+      "currentRevision": "1",
+      "notes": "The version segment is part of the API Management API suffix. Revisions are non breaking changes that are published behind the same version segment and are reported in the X-Api-Revision response header.",
+      "revisions": [
+        {
+          "revision": "1",
+          "state": "current",
+          "released": "2026-08-20",
+          "description": "Initial demonstration contract with list, detail, documents, and health operations."
+        },
+        {
+          "revision": "2",
+          "state": "draft",
+          "released": null,
+          "description": "Draft revision that adds a launchDate query filter to listProducts. Not exposed by the demo gateway."
+        }
+      ],
+      "versionExamples": {
+        "currentVersionUrl": "https://apim-demo.azure-api.net/products/v1/products",
+        "specificRevisionUrl": "https://apim-demo.azure-api.net/products/v1;rev=2/products",
+        "responseHeaderExample": "X-Api-Revision: 1"
+      }
+    }
+  },
+  "externalDocs": {
+    "description": "Synthetic data model and role filtering scenarios",
+    "url": "https://example.invalid/apim-demo/data-readme"
+  },
+  "servers": [
+    {
+      "url": "https://{apimGatewayHost}/products/{apiVersion}",
+      "description": "API Management gateway (live demo)",
+      "variables": {
+        "apimGatewayHost": {
+          "default": "apim-demo.azure-api.net",
+          "description": "Gateway host recorded in .demo-state/deployment.json after Deploy-Demo.ps1 runs."
+        },
+        "apiVersion": {
+          "default": "v1",
+          "enum": ["v1"],
+          "description": "Path based version segment."
+        }
+      }
+    },
+    {
+      "url": "http://localhost:7071/products/v1",
+      "description": "Local deterministic fallback server started by scripts\\Start-Fallback.ps1"
+    }
+  ],
+  "tags": [
+    { "name": "products", "description": "Fictional product catalog records." },
+    { "name": "documents", "description": "Documents attached to a fictional product." },
+    { "name": "service", "description": "Service health and readiness." }
+  ],
+  "security": [
+    { "bearerAuth": [], "apimSubscriptionKey": [] }
+  ],
+  "paths": {
+    "/products": {
+      "get": {
+        "operationId": "listProducts",
+        "summary": "List fictional products visible to the caller role",
+        "description": "Returns the synthetic products that the caller role is allowed to see. The gateway applies classification, access level, and partner scope filters before the response is returned. Counts are stable so that the demonstration is repeatable.",
+        "tags": ["products"],
+        "parameters": [
+          { "$ref": "#/components/parameters/LifecycleStatusQuery" },
+          { "$ref": "#/components/parameters/CategoryQuery" },
+          { "$ref": "#/components/parameters/ClassificationQuery" },
+          { "$ref": "#/components/parameters/PartnerSharedQuery" },
+          { "$ref": "#/components/parameters/FreeTextQuery" },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/PageSizeQuery" },
+          { "$ref": "#/components/parameters/CorrelationIdHeader" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered list of fictional products.",
+            "headers": {
+              "X-Api-Revision": { "$ref": "#/components/headers/ApiRevision" },
+              "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" },
+              "X-Demo-Synthetic-Data": { "$ref": "#/components/headers/SyntheticData" },
+              "X-Demo-Caller-Role": { "$ref": "#/components/headers/CallerRole" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProductList" },
+                "examples": {
+                  "productAdminView": {
+                    "summary": "ProductAdmin role sees every fictional product",
+                    "value": {
+                      "value": [
+                        {
+                          "productId": "PROD-DEMO-0001",
+                          "name": "Sample Cordless Drill Kit, Model DX-100",
+                          "lifecycleStatus": "Active",
+                          "category": "Hardware",
+                          "classification": "Public",
+                          "accessLevel": 1,
+                          "partnerShared": true,
+                          "launchDate": "2026-01-14",
+                          "lastUpdated": "2026-06-02",
+                          "documentCount": 2,
+                          "syntheticData": true
+                        },
+                        {
+                          "productId": "PROD-DEMO-0006",
+                          "name": "Confidential Prototype Battery Pack, Model BP-900",
+                          "lifecycleStatus": "Embargoed",
+                          "category": "Component",
+                          "classification": "Confidential",
+                          "accessLevel": 4,
+                          "partnerShared": false,
+                          "launchDate": "2026-04-22",
+                          "lastUpdated": "2026-08-15",
+                          "documentCount": 1,
+                          "syntheticData": true
+                        }
+                      ],
+                      "count": 2,
+                      "totalCount": 8,
+                      "page": 1,
+                      "pageSize": 10,
+                      "callerRole": "ProductAdmin",
+                      "syntheticData": true,
+                      "disclaimer": "SYNTHETIC DEMONSTRATION DATA. All values are fictional."
+                    }
+                  },
+                  "readOnlyView": {
+                    "summary": "ReadOnly role sees publishable summaries only",
+                    "value": {
+                      "value": [
+                        {
+                          "productId": "PROD-DEMO-0001",
+                          "name": "Sample Cordless Drill Kit, Model DX-100",
+                          "lifecycleStatus": "Active",
+                          "category": "Hardware",
+                          "classification": "Public",
+                          "accessLevel": 1,
+                          "partnerShared": true,
+                          "launchDate": "2026-01-14",
+                          "lastUpdated": "2026-06-02",
+                          "documentCount": 1,
+                          "syntheticData": true
+                        },
+                        {
+                          "productId": "PROD-DEMO-0007",
+                          "name": "Sample Ergonomic Office Chair, Model EC-12",
+                          "lifecycleStatus": "Discontinued",
+                          "category": "Accessory",
+                          "classification": "Public",
+                          "accessLevel": 1,
+                          "partnerShared": true,
+                          "launchDate": "2025-11-19",
+                          "lastUpdated": "2026-05-09",
+                          "documentCount": 1,
+                          "syntheticData": true
+                        }
+                      ],
+                      "count": 2,
+                      "totalCount": 2,
+                      "page": 1,
+                      "pageSize": 10,
+                      "callerRole": "ReadOnly",
+                      "syntheticData": true,
+                      "disclaimer": "SYNTHETIC DEMONSTRATION DATA. All values are fictional."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/products/{productId}": {
+      "get": {
+        "operationId": "getProductById",
+        "summary": "Get one fictional product",
+        "description": "Returns a single synthetic product when the caller role satisfies the classification, allowed role, and partner scope rules. Otherwise the gateway returns 403 with a specific denial code so the demonstration can explain the decision.",
+        "tags": ["products"],
+        "parameters": [
+          { "$ref": "#/components/parameters/ProductIdPath" },
+          { "$ref": "#/components/parameters/CorrelationIdHeader" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fictional product detail.",
+            "headers": {
+              "X-Api-Revision": { "$ref": "#/components/headers/ApiRevision" },
+              "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" },
+              "X-Demo-Synthetic-Data": { "$ref": "#/components/headers/SyntheticData" },
+              "X-Demo-Caller-Role": { "$ref": "#/components/headers/CallerRole" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Product" },
+                "examples": {
+                  "restrictedProduct": {
+                    "summary": "Restricted product returned to the ProductEditor role",
+                    "value": {
+                      "productId": "PROD-DEMO-0004",
+                      "name": "Synthetic Industrial Sensor Module, Model SM-400",
+                      "summary": "Fictional industrial sensor module with demonstration tiered pricing and a simulated single source supplier arrangement.",
+                      "lifecycleStatus": "Pre-Release",
+                      "category": "Component",
+                      "productLine": "Demo Industrial Sensing Line",
+                      "launchDate": "2026-03-11",
+                      "lastUpdated": "2026-08-04",
+                      "classification": "Restricted",
+                      "accessLevel": 3,
+                      "allowedRoles": ["ProductAdmin", "ProductEditor"],
+                      "partnerShared": false,
+                      "productManager": "Avery Sample",
+                      "supportEngineer": "Quinn Synthetic",
+                      "specifications": [
+                        {
+                          "code": "SPEC-311",
+                          "description": "Sample sampling rate of 500 generated readings per second on a placeholder industrial bus.",
+                          "tier": "Premium"
+                        }
+                      ],
+                      "documentIds": ["DOC-DEMO-0008", "DOC-DEMO-0009", "DOC-DEMO-0010"],
+                      "tags": ["component", "restricted", "pricing"],
+                      "callerRole": "ProductEditor",
+                      "syntheticData": true,
+                      "syntheticMarker": "SYNTHETIC-DEMO-DATA",
+                      "disclaimer": "SYNTHETIC DEMONSTRATION DATA. All values are fictional."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/products/{productId}/documents": {
+      "get": {
+        "operationId": "listProductDocuments",
+        "summary": "List documents attached to a fictional product",
+        "description": "Returns the synthetic documents for a product after role filtering. The same product can return a different document count for different roles, which is the core demonstration moment for claim based filtering.",
+        "tags": ["documents"],
+        "parameters": [
+          { "$ref": "#/components/parameters/ProductIdPath" },
+          { "$ref": "#/components/parameters/DocumentTypeQuery" },
+          { "$ref": "#/components/parameters/PageQuery" },
+          { "$ref": "#/components/parameters/PageSizeQuery" },
+          { "$ref": "#/components/parameters/CorrelationIdHeader" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered list of fictional product documents.",
+            "headers": {
+              "X-Api-Revision": { "$ref": "#/components/headers/ApiRevision" },
+              "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" },
+              "X-Demo-Synthetic-Data": { "$ref": "#/components/headers/SyntheticData" },
+              "X-Demo-Caller-Role": { "$ref": "#/components/headers/CallerRole" },
+              "X-Demo-Records-Withheld": {
+                "description": "Number of records withheld from this response because of the caller role.",
+                "schema": { "type": "integer", "minimum": 0 },
+                "example": 1
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DocumentList" },
+                "examples": {
+                  "readOnlyFiltered": {
+                    "summary": "ReadOnly role sees one of two documents on product PROD-DEMO-0001",
+                    "value": {
+                      "value": [
+                        {
+                          "documentId": "DOC-DEMO-0001",
+                          "productId": "PROD-DEMO-0001",
+                          "title": "Product Specification, Cordless Drill Kit DX-100",
+                          "documentType": "Specification",
+                          "source": "Sample Catalog Portal",
+                          "excerpt": "Published specification for demonstration model DX-100 lists a sample rated torque of 42 newton meters and a generated charge time of 45 minutes.",
+                          "classification": "Public",
+                          "accessLevel": 1,
+                          "allowedRoles": ["ProductAdmin", "ProductEditor", "Partner.Read", "ReadOnly"],
+                          "publishedDate": "2026-01-09",
+                          "ingestedDate": "2026-01-15",
+                          "tags": ["specification", "tools", "public-summary"],
+                          "syntheticData": true
+                        }
+                      ],
+                      "count": 1,
+                      "totalCount": 1,
+                      "filteredCount": 1,
+                      "page": 1,
+                      "pageSize": 10,
+                      "callerRole": "ReadOnly",
+                      "syntheticData": true,
+                      "disclaimer": "SYNTHETIC DEMONSTRATION DATA. All values are fictional."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "getProductsApiHealth",
+        "summary": "Products API health probe",
+        "description": "Anonymous readiness probe used by the presenter before the demonstration starts. This operation does not require a token or a subscription key so that a failure is unambiguous.",
+        "tags": ["service"],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service is reachable.",
+            "headers": {
+              "X-Api-Revision": { "$ref": "#/components/headers/ApiRevision" },
+              "X-Demo-Synthetic-Data": { "$ref": "#/components/headers/SyntheticData" }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthStatus" },
+                "examples": {
+                  "healthy": {
+                    "summary": "Healthy fallback server",
+                    "value": {
+                      "status": "ok",
+                      "api": "products-api",
+                      "version": "1.0.0",
+                      "revision": "1",
+                      "mode": "fallback",
+                      "checkedAt": "2026-08-20T18:00:00Z",
+                      "syntheticData": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/TooManyRequests" },
+          "503": {
+            "description": "Service is not ready.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthStatus" },
+                "examples": {
+                  "degraded": {
+                    "summary": "Backend dependency is unavailable",
+                    "value": {
+                      "status": "degraded",
+                      "api": "products-api",
+                      "version": "1.0.0",
+                      "revision": "1",
+                      "mode": "live",
+                      "checkedAt": "2026-08-20T18:00:00Z",
+                      "syntheticData": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Microsoft Entra ID access token obtained with the device code flow by scripts\\Get-DemoToken.ps1. The token role claim selects the demonstration persona. The local fallback server accepts a clearly marked synthetic token and never validates a signature."
+      },
+      "apimSubscriptionKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Ocp-Apim-Subscription-Key",
+        "description": "API Management subscription key. Stored only in the ignored .demo-state directory and never committed."
+      }
+    },
+    "parameters": {
+      "ProductIdPath": {
+        "name": "productId",
+        "in": "path",
+        "required": true,
+        "description": "Fictional product identifier. PROD-DEMO-9999 is reserved as a well formed identifier that does not exist.",
+        "schema": { "$ref": "#/components/schemas/ProductId" },
+        "example": "PROD-DEMO-0004"
+      },
+      "LifecycleStatusQuery": {
+        "name": "lifecycleStatus",
+        "in": "query",
+        "required": false,
+        "description": "Filter by product lifecycle status.",
+        "schema": { "$ref": "#/components/schemas/LifecycleStatus" },
+        "example": "Pre-Release"
+      },
+      "CategoryQuery": {
+        "name": "category",
+        "in": "query",
+        "required": false,
+        "description": "Filter by fictional product category.",
+        "schema": { "$ref": "#/components/schemas/ProductCategory" },
+        "example": "Component"
+      },
+      "ClassificationQuery": {
+        "name": "classification",
+        "in": "query",
+        "required": false,
+        "description": "Filter by classification. A classification above the caller role access level returns an empty list rather than an error.",
+        "schema": { "$ref": "#/components/schemas/Classification" },
+        "example": "Internal"
+      },
+      "PartnerSharedQuery": {
+        "name": "partnerShared",
+        "in": "query",
+        "required": false,
+        "description": "Filter by partner sharing flag.",
+        "schema": { "type": "boolean" },
+        "example": true
+      },
+      "FreeTextQuery": {
+        "name": "q",
+        "in": "query",
+        "required": false,
+        "description": "Substring match on the product name and summary. Matching ignores letter casing.",
+        "schema": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[A-Za-z0-9 .,'()-]{2,100}$" },
+        "example": "thermostat"
+      },
+      "DocumentTypeQuery": {
+        "name": "documentType",
+        "in": "query",
+        "required": false,
+        "description": "Filter documents by document type.",
+        "schema": { "$ref": "#/components/schemas/DocumentType" },
+        "example": "Specification"
+      },
+      "PageQuery": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "description": "One based page number.",
+        "schema": { "type": "integer", "format": "int32", "minimum": 1, "maximum": 100, "default": 1 },
+        "example": 1
+      },
+      "PageSizeQuery": {
+        "name": "pageSize",
+        "in": "query",
+        "required": false,
+        "description": "Page size. Values above the maximum are rejected with 400 so that the gateway validation policy is visible.",
+        "schema": { "type": "integer", "format": "int32", "minimum": 1, "maximum": 50, "default": 10 },
+        "example": 10
+      },
+      "CorrelationIdHeader": {
+        "name": "X-Correlation-Id",
+        "in": "header",
+        "required": false,
+        "description": "Optional caller supplied correlation identifier. The gateway generates one when it is absent and always echoes it in the response.",
+        "schema": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[A-Za-z0-9-]{8,64}$" },
+        "example": "demo-correlation-0001"
+      }
+    },
+    "headers": {
+      "ApiRevision": {
+        "description": "API Management revision that produced the response.",
+        "schema": { "type": "string", "pattern": "^[0-9]{1,3}$" },
+        "example": "1"
+      },
+      "CorrelationId": {
+        "description": "Correlation identifier for the request.",
+        "schema": { "type": "string" },
+        "example": "demo-correlation-0001"
+      },
+      "SyntheticData": {
+        "description": "Always true. Confirms that the payload is generated sample data.",
+        "schema": { "type": "boolean" },
+        "example": true
+      },
+      "CallerRole": {
+        "description": "Role claim that the gateway used to filter the response.",
+        "schema": { "$ref": "#/components/schemas/RoleName" },
+        "example": "ProductEditor"
+      },
+      "RetryAfter": {
+        "description": "Seconds to wait before retrying.",
+        "schema": { "type": "integer", "minimum": 1 },
+        "example": 30
+      },
+      "RateLimitLimit": {
+        "description": "Calls allowed in the current window.",
+        "schema": { "type": "integer", "minimum": 1 },
+        "example": 10
+      },
+      "RateLimitRemaining": {
+        "description": "Calls remaining in the current window.",
+        "schema": { "type": "integer", "minimum": 0 },
+        "example": 0
+      },
+      "RateLimitReset": {
+        "description": "Seconds until the current window resets.",
+        "schema": { "type": "integer", "minimum": 0 },
+        "example": 30
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request failed gateway validation.",
+        "headers": {
+          "X-Api-Revision": { "$ref": "#/components/headers/ApiRevision" },
+          "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "malformedProductId": {
+                "summary": "Product identifier does not match the required pattern",
+                "value": {
+                  "error": {
+                    "code": "validation_failed",
+                    "message": "The productId path value must match ^PROD-DEMO-[0-9]{4}$.",
+                    "target": "productId",
+                    "correlationId": "demo-correlation-0400",
+                    "details": [
+                      { "field": "productId", "issue": "pattern", "expected": "^PROD-DEMO-[0-9]{4}$", "received": "not-a-product" }
+                    ],
+                    "syntheticData": true
+                  }
+                }
+              },
+              "pageSizeOutOfRange": {
+                "summary": "Page size above the documented maximum",
+                "value": {
+                  "error": {
+                    "code": "validation_failed",
+                    "message": "The pageSize query value must be between 1 and 50.",
+                    "target": "pageSize",
+                    "correlationId": "demo-correlation-0401",
+                    "details": [
+                      { "field": "pageSize", "issue": "range", "expected": "1..50", "received": "500" }
+                    ],
+                    "syntheticData": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The caller credentials are missing or not valid.",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Challenge returned when the bearer token is missing or not valid.",
+            "schema": { "type": "string" },
+            "example": "Bearer realm=\"apim-demo\", error=\"invalid_token\""
+          },
+          "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "missingToken": {
+                "summary": "No Authorization header was supplied",
+                "value": {
+                  "error": {
+                    "code": "missing_token",
+                    "message": "An Authorization header with a bearer token is required.",
+                    "correlationId": "demo-correlation-0410",
+                    "syntheticData": true
+                  }
+                }
+              },
+              "missingSubscriptionKey": {
+                "summary": "No API Management subscription key was supplied",
+                "value": {
+                  "error": {
+                    "code": "missing_subscription_key",
+                    "message": "The Ocp-Apim-Subscription-Key header is required.",
+                    "correlationId": "demo-correlation-0411",
+                    "syntheticData": true
+                  }
+                }
+              },
+              "invalidToken": {
+                "summary": "The token could not be parsed or has expired",
+                "value": {
+                  "error": {
+                    "code": "invalid_token",
+                    "message": "The bearer token could not be validated.",
+                    "correlationId": "demo-correlation-0412",
+                    "syntheticData": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The caller is authenticated but the role is not allowed to see the requested record.",
+        "headers": {
+          "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" },
+          "X-Demo-Caller-Role": { "$ref": "#/components/headers/CallerRole" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "classificationDenied": {
+                "summary": "Partner.Read requests a Restricted product",
+                "value": {
+                  "error": {
+                    "code": "classification_denied",
+                    "message": "The Partner.Read role cannot read Restricted material.",
+                    "target": "PROD-DEMO-0004",
+                    "correlationId": "demo-correlation-0430",
+                    "details": [
+                      { "field": "classification", "issue": "accessLevel", "expected": "<= 2", "received": "3" }
+                    ],
+                    "syntheticData": true
+                  }
+                }
+              },
+              "partnerScopeDenied": {
+                "summary": "Partner.Read requests a product that is not partner shared",
+                "value": {
+                  "error": {
+                    "code": "partner_scope_denied",
+                    "message": "The Partner.Read role can only read partner shared products.",
+                    "target": "PROD-DEMO-0003",
+                    "correlationId": "demo-correlation-0431",
+                    "syntheticData": true
+                  }
+                }
+              },
+              "insufficientRole": {
+                "summary": "ProductEditor requests confidential material",
+                "value": {
+                  "error": {
+                    "code": "insufficient_role",
+                    "message": "Confidential material is limited to the ProductAdmin role.",
+                    "target": "PROD-DEMO-0006",
+                    "correlationId": "demo-correlation-0432",
+                    "syntheticData": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The identifier is well formed but no matching synthetic record exists.",
+        "headers": {
+          "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "productNotFound": {
+                "summary": "Reserved identifier that never exists",
+                "value": {
+                  "error": {
+                    "code": "not_found",
+                    "message": "No synthetic product matches PROD-DEMO-9999.",
+                    "target": "PROD-DEMO-9999",
+                    "correlationId": "demo-correlation-0440",
+                    "syntheticData": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "The gateway rate limit for the subscription was exceeded.",
+        "headers": {
+          "Retry-After": { "$ref": "#/components/headers/RetryAfter" },
+          "X-RateLimit-Limit": { "$ref": "#/components/headers/RateLimitLimit" },
+          "X-RateLimit-Remaining": { "$ref": "#/components/headers/RateLimitRemaining" },
+          "X-RateLimit-Reset": { "$ref": "#/components/headers/RateLimitReset" },
+          "X-Correlation-Id": { "$ref": "#/components/headers/CorrelationId" }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+            "examples": {
+              "rateLimited": {
+                "summary": "Call rate limit exceeded",
+                "value": {
+                  "error": {
+                    "code": "rate_limit_exceeded",
+                    "message": "Call rate limit of 10 calls per 60 seconds was exceeded for this subscription.",
+                    "correlationId": "demo-correlation-0429",
+                    "details": [
+                      { "field": "rateLimit", "issue": "exceeded", "expected": "10 per 60s", "received": "11" }
+                    ],
+                    "retryAfterSeconds": 30,
+                    "syntheticData": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ProductId": {
+        "type": "string",
+        "description": "Fictional product identifier.",
+        "pattern": "^PROD-DEMO-[0-9]{4}$",
+        "minLength": 14,
+        "maxLength": 14,
+        "example": "PROD-DEMO-0004"
+      },
+      "DocumentId": {
+        "type": "string",
+        "description": "Fictional product document identifier.",
+        "pattern": "^DOC-DEMO-[0-9]{4}$",
+        "minLength": 13,
+        "maxLength": 13,
+        "example": "DOC-DEMO-0008"
+      },
+      "RoleName": {
+        "type": "string",
+        "description": "Demonstration role claim value.",
+        "enum": ["ProductAdmin", "ProductEditor", "Partner.Read", "ReadOnly"]
+      },
+      "Classification": {
+        "type": "string",
+        "description": "Synthetic classification label.",
+        "enum": ["Public", "Internal", "Restricted", "Confidential"]
+      },
+      "AccessLevel": {
+        "type": "integer",
+        "format": "int32",
+        "description": "Numeric form of the classification. Public is 1 and Confidential is 4.",
+        "minimum": 1,
+        "maximum": 4
+      },
+      "LifecycleStatus": {
+        "type": "string",
+        "enum": ["Active", "In Review", "Pilot", "Pre-Release", "Discontinued", "Embargoed"]
+      },
+      "ProductCategory": {
+        "type": "string",
+        "enum": ["Hardware", "Accessory", "Component", "Service"]
+      },
+      "DocumentType": {
+        "type": "string",
+        "enum": [
+          "Specification",
+          "Release Notes",
+          "Supplier Agreement",
+          "Quality Report",
+          "Partner Brief",
+          "Pricing Sheet",
+          "Roadmap",
+          "Datasheet",
+          "Test Report",
+          "Support Bulletin",
+          "Packaging Guide",
+          "Change Log",
+          "Compliance Summary"
+        ]
+      },
+      "Specification": {
+        "type": "object",
+        "required": ["code", "description", "tier"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^SPEC-[0-9]{3}$", "example": "SPEC-311" },
+          "description": { "type": "string", "maxLength": 300 },
+          "tier": { "type": "string", "enum": ["Baseline", "Standard", "Premium", "Confidential"] }
+        }
+      },
+      "ProductSummary": {
+        "type": "object",
+        "required": ["productId", "name", "lifecycleStatus", "classification", "accessLevel", "syntheticData"],
+        "properties": {
+          "productId": { "$ref": "#/components/schemas/ProductId" },
+          "name": { "type": "string", "maxLength": 200 },
+          "lifecycleStatus": { "$ref": "#/components/schemas/LifecycleStatus" },
+          "category": { "$ref": "#/components/schemas/ProductCategory" },
+          "classification": { "$ref": "#/components/schemas/Classification" },
+          "accessLevel": { "$ref": "#/components/schemas/AccessLevel" },
+          "partnerShared": { "type": "boolean" },
+          "launchDate": { "type": "string", "format": "date", "example": "2026-03-11" },
+          "lastUpdated": { "type": "string", "format": "date", "example": "2026-08-04" },
+          "documentCount": { "type": "integer", "minimum": 0, "description": "Documents visible to the caller role." },
+          "syntheticData": { "type": "boolean", "enum": [true] }
+        }
+      },
+      "Product": {
+        "type": "object",
+        "required": [
+          "productId",
+          "name",
+          "summary",
+          "lifecycleStatus",
+          "classification",
+          "accessLevel",
+          "allowedRoles",
+          "syntheticData",
+          "syntheticMarker"
+        ],
+        "properties": {
+          "productId": { "$ref": "#/components/schemas/ProductId" },
+          "name": { "type": "string", "maxLength": 200 },
+          "summary": { "type": "string", "maxLength": 1000 },
+          "lifecycleStatus": { "$ref": "#/components/schemas/LifecycleStatus" },
+          "category": { "$ref": "#/components/schemas/ProductCategory" },
+          "productLine": { "type": "string", "maxLength": 200 },
+          "launchDate": { "type": "string", "format": "date" },
+          "lastUpdated": { "type": "string", "format": "date" },
+          "classification": { "$ref": "#/components/schemas/Classification" },
+          "accessLevel": { "$ref": "#/components/schemas/AccessLevel" },
+          "allowedRoles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": { "$ref": "#/components/schemas/RoleName" }
+          },
+          "partnerShared": { "type": "boolean" },
+          "productManager": { "type": "string", "maxLength": 100, "description": "Fictional persona name." },
+          "supportEngineer": { "type": "string", "maxLength": 100, "description": "Fictional persona name." },
+          "specifications": { "type": "array", "items": { "$ref": "#/components/schemas/Specification" } },
+          "documentIds": { "type": "array", "items": { "$ref": "#/components/schemas/DocumentId" } },
+          "tags": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+          "callerRole": { "$ref": "#/components/schemas/RoleName" },
+          "syntheticData": { "type": "boolean", "enum": [true] },
+          "syntheticMarker": { "type": "string", "enum": ["SYNTHETIC-DEMO-DATA"] },
+          "disclaimer": { "type": "string" }
+        }
+      },
+      "DocumentSummary": {
+        "type": "object",
+        "required": ["documentId", "productId", "title", "classification", "accessLevel", "syntheticData"],
+        "properties": {
+          "documentId": { "$ref": "#/components/schemas/DocumentId" },
+          "productId": { "$ref": "#/components/schemas/ProductId" },
+          "title": { "type": "string", "maxLength": 200 },
+          "documentType": { "$ref": "#/components/schemas/DocumentType" },
+          "source": { "type": "string", "maxLength": 120 },
+          "excerpt": { "type": "string", "maxLength": 600 },
+          "classification": { "$ref": "#/components/schemas/Classification" },
+          "accessLevel": { "$ref": "#/components/schemas/AccessLevel" },
+          "allowedRoles": { "type": "array", "items": { "$ref": "#/components/schemas/RoleName" } },
+          "publishedDate": { "type": "string", "format": "date" },
+          "ingestedDate": { "type": "string", "format": "date" },
+          "tags": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+          "syntheticData": { "type": "boolean", "enum": [true] }
+        }
+      },
+      "ProductList": {
+        "type": "object",
+        "required": ["value", "count", "totalCount", "page", "pageSize", "syntheticData"],
+        "properties": {
+          "value": { "type": "array", "items": { "$ref": "#/components/schemas/ProductSummary" } },
+          "count": { "type": "integer", "minimum": 0, "description": "Records in this page." },
+          "totalCount": { "type": "integer", "minimum": 0, "description": "Records visible to the caller role." },
+          "page": { "type": "integer", "minimum": 1 },
+          "pageSize": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "callerRole": { "$ref": "#/components/schemas/RoleName" },
+          "syntheticData": { "type": "boolean", "enum": [true] },
+          "disclaimer": { "type": "string" }
+        }
+      },
+      "DocumentList": {
+        "type": "object",
+        "required": ["value", "count", "totalCount", "page", "pageSize", "syntheticData"],
+        "properties": {
+          "value": { "type": "array", "items": { "$ref": "#/components/schemas/DocumentSummary" } },
+          "count": { "type": "integer", "minimum": 0 },
+          "totalCount": { "type": "integer", "minimum": 0 },
+          "filteredCount": { "type": "integer", "minimum": 0, "description": "Records withheld because of the caller role." },
+          "page": { "type": "integer", "minimum": 1 },
+          "pageSize": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "callerRole": { "$ref": "#/components/schemas/RoleName" },
+          "syntheticData": { "type": "boolean", "enum": [true] },
+          "disclaimer": { "type": "string" }
+        }
+      },
+      "HealthStatus": {
+        "type": "object",
+        "required": ["status", "api", "checkedAt"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ok", "degraded"] },
+          "api": { "type": "string", "example": "products-api" },
+          "version": { "type": "string", "example": "1.0.0" },
+          "revision": { "type": "string", "example": "1" },
+          "mode": { "type": "string", "enum": ["live", "fallback"] },
+          "checkedAt": { "type": "string", "format": "date-time" },
+          "syntheticData": { "type": "boolean", "enum": [true] }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "properties": {
+          "field": { "type": "string" },
+          "issue": { "type": "string" },
+          "expected": { "type": "string" },
+          "received": { "type": "string" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "correlationId"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "validation_failed",
+                  "invalid_request",
+                  "missing_token",
+                  "invalid_token",
+                  "missing_subscription_key",
+                  "invalid_subscription_key",
+                  "insufficient_role",
+                  "classification_denied",
+                  "partner_scope_denied",
+                  "not_found",
+                  "rate_limit_exceeded",
+                  "token_limit_exceeded",
+                  "content_safety_blocked",
+                  "backend_unavailable"
+                ]
+              },
+              "message": { "type": "string", "maxLength": 500 },
+              "target": { "type": "string", "maxLength": 200 },
+              "correlationId": { "type": "string", "maxLength": 64 },
+              "details": { "type": "array", "items": { "$ref": "#/components/schemas/ErrorDetail" } },
+              "retryAfterSeconds": { "type": "integer", "minimum": 0 },
+              "syntheticData": { "type": "boolean", "enum": [true] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

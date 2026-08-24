@@ -1,0 +1,662 @@
+// =============================================================================
+// Azure API Management demo - Log Analytics queries
+// =============================================================================
+//
+// Scope
+//   These queries support the monitoring beats inside the 45-minute session and the
+//   operational discussion that follows it. Run one numbered block at a time in Log
+//   Analytics, or use the Azure Monitor workbook shipped alongside this file.
+//
+// Demo identifiers used as defaults
+//   API ids            products-api, document-search-api, ai-assistant-api
+//   Operation ids      listProducts, getProductById, listProductDocuments,
+//                      getProductsApiHealth, searchDocuments, getDocumentById,
+//                      getDocumentSearchApiHealth, createProductSummary,
+//                      createGroundedResearch, createSafetyReview, getAssistantHealth
+//   Product ids        apim-demo-internal, apim-demo-partner
+//   Subscriptions      apim-demo-internal-sub, apim-demo-partner-sub
+//   Role claims        ProductAdmin, ProductEditor, Partner.Read, ReadOnly
+//   Classifications    Public, Internal, Restricted, Confidential
+//
+// Data sources
+//   ApiManagementGatewayLogs     APIM gateway diagnostic logs, category GatewayLogs
+//   ApiManagementGatewayLlmLog   APIM AI gateway logs, category GatewayLlmLogs, token counts
+//   AppMetrics                   Application Insights custom metrics from llm-emit-token-metric
+//   AppTraces                    Application Insights traces from the telemetry redaction
+//                                fragment in policies\fragments\, emitted at severity information
+//   AppRequests                  Application Insights request telemetry
+//
+//   No policy in this package writes an Application Insights custom event, so no query in
+//   this file reads AppEvents. Custom traces reach Application Insights because the service
+//   and API diagnostics run at verbosity information and the fragment emits at severity
+//   information. Lowering verbosity to error removes the AppTraces rows and leaves the
+//   gateway log branches intact.
+//
+// Response header to telemetry mapping
+//   The X-Demo- headers the audience sees on screen are returned to the caller. Their
+//   telemetry equivalents are listed here so a screen value can be traced to a column.
+//     X-Correlation-Id                 -> CorrelationId, and Properties["correlationId"]
+//     X-Demo-Caller-Role               -> AppTraces Properties["callerRole"]
+//     X-Demo-Cache                     -> ApiManagementGatewayLogs Cache, for getDocumentById only
+//     X-Demo-Safety                    -> LastErrorSource and LastErrorSection on a block
+//     X-Demo-Tokens-Consumed           -> AppMetrics Total Tokens, ApiManagementGatewayLlmLog
+//     X-Demo-Denial-Reason             -> ResponseCode 403 plus LastErrorSection and LastErrorReason
+//     X-Api-Revision                   -> ApiRevision
+//
+// How caching is observed, and why two mechanisms appear
+//   getDocumentById uses cache-lookup and cache-store, the HTTP response cache, so its outcome
+//   lands in the gateway Cache column and is visible to blocks 14, 15, and 16.
+//   listProducts and searchDocuments use cache-lookup-value and cache-store-value, the internal
+//   value cache, because their cache key is built from the request body and the validated role
+//   rather than from the URL. The value cache does not populate the gateway Cache column, so
+//   those two operations report their outcome only in the X-Demo-Cache response header. Blocks
+//   14 to 16 therefore report response-cache behavior, not every cached response in the demo.
+//
+// Privacy rule enforced by this file
+//   Raw prompt text, raw model completion text, and full sample document bodies are never
+//   selected. Message content logging is expected to remain disabled. Block 22 verifies that
+//   expectation instead of assuming it. The gateway tables can carry body and header columns
+//   when payload logging is switched on, for example RequestBody, ResponseBody,
+//   BackendRequestBody, BackendResponseBody, RequestMessages, and ResponseMessages. No query
+//   in this file selects those columns.
+//
+// Placeholders
+//   Each block declares its inputs with let statements at the top. Leave a placeholder empty
+//   to disable that filter. Do not paste tenant or resource identifiers into source control.
+//
+// All data in this environment is synthetic sample content.
+// =============================================================================
+
+
+// =============================================================================
+// 01. Traffic overview by API, operation, and product
+// Demo segment: core APIM, monitoring
+// =============================================================================
+let lookback = 1h;
+let apimResourceId = "";   // paste the APIM resource id to scope, or leave empty
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where isempty(apimResourceId) or _ResourceId =~ apimResourceId
+| summarize
+    Calls = count(),
+    Failures = countif(IsRequestSuccess == false),
+    MedianMs = percentile(TotalTime, 50),
+    P95Ms = percentile(TotalTime, 95)
+    by ApiId, OperationId, ProductId
+| extend FailureRate = round(todouble(Failures) * 100 / todouble(Calls), 2)
+| order by Calls desc;
+
+
+// =============================================================================
+// 02. Request volume timeline by API
+// Demo segment: core APIM, monitoring
+// =============================================================================
+let lookback = 1h;
+let binSize = 1m;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| summarize Calls = count() by bin(TimeGenerated, binSize), ApiId
+| render timechart;
+
+
+// =============================================================================
+// 03. Status class distribution by API
+// Demo segment: core APIM, monitoring
+// =============================================================================
+let lookback = 1h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| extend StatusClass = strcat(substring(tostring(ResponseCode), 0, 1), "xx")
+| summarize Calls = count() by StatusClass, ApiId
+| order by ApiId asc, StatusClass asc;
+
+
+// =============================================================================
+// 04. Error breakdown with the gateway policy failure reason
+// Demo segment: core APIM, monitoring, security
+// =============================================================================
+let lookback = 4h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where ResponseCode >= 400
+| summarize
+    Occurrences = count(),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated),
+    SampleCorrelationId = any(CorrelationId)
+    by ResponseCode, ApiId, OperationId, LastErrorSource, LastErrorSection, LastErrorReason
+| order by Occurrences desc;
+
+
+// =============================================================================
+// 05. Backend failures separated from gateway rejections
+// Demo segment: monitoring
+// =============================================================================
+let lookback = 4h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where ResponseCode >= 400
+| extend FailurePoint = case(
+    isnotempty(LastErrorSource) and LastErrorSource !has "backend", "Gateway policy",
+    BackendResponseCode >= 400, "Backend service",
+    "Other")
+| summarize Occurrences = count() by FailurePoint, ApiId, ResponseCode, BackendResponseCode
+| order by Occurrences desc;
+
+
+// =============================================================================
+// 06. Latency percentiles, gateway overhead versus backend time
+// Demo segment: core APIM, monitoring
+// =============================================================================
+let lookback = 1h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| extend GatewayOverheadMs = TotalTime - BackendTime
+| summarize
+    Calls = count(),
+    TotalP50 = percentile(TotalTime, 50),
+    TotalP95 = percentile(TotalTime, 95),
+    TotalP99 = percentile(TotalTime, 99),
+    BackendP95 = percentile(BackendTime, 95),
+    GatewayOverheadP95 = percentile(GatewayOverheadMs, 95)
+    by ApiId, OperationId
+| order by TotalP95 desc;
+
+
+// =============================================================================
+// 07. Latency trend for a single operation
+// Demo segment: monitoring
+// =============================================================================
+let lookback = 2h;
+let targetApiId = "ai-assistant-api";          // empty includes every API
+let targetOperationId = "createGroundedResearch";  // empty includes every operation
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where isempty(targetApiId) or ApiId =~ targetApiId
+| where isempty(targetOperationId) or OperationId =~ targetOperationId
+| summarize
+    P50 = percentile(TotalTime, 50),
+    P95 = percentile(TotalTime, 95)
+    by bin(TimeGenerated, 5m)
+| render timechart;
+
+
+// =============================================================================
+// 08. Authentication and authorization denials, 401 and 403
+// Demo segment: security
+// Demo reason codes: missing_token, invalid_token, missing_subscription_key,
+// insufficient_role, classification_denied, partner_scope_denied
+//
+// Which 403 code the gateway returns, in evaluation order. The first condition that
+// matches decides the code, so reading the code tells you which control fired.
+//   1. Confidential record, access level 4, caller is not ProductAdmin     insufficient_role
+//   2. Record access level above the caller maximum access level          classification_denied
+//   3. Partner scoped caller, product not partner shared                  partner_scope_denied
+//   4. Role excluded from the record, the product, or the API             insufficient_role
+//
+// The partner AI boundary is condition 4. It is reported to the caller as 403
+// insufficient_role with X-Demo-Denial-Reason product_entitlement_denied, so it appears
+// here as a 403 on ai-assistant-api from the apim-demo-partner or apim-demo-internal
+// product.
+//
+// getDocumentById is the deliberate exception and never appears in this block. The
+// requested identifier is folded into the claim-derived filter rather than looked up by
+// key, so an unauthorized document returns 404 not_found instead of a 403 that would
+// confirm the identifier exists. Look for it in block 04 as a 404 rather than here.
+// =============================================================================
+let lookback = 4h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where ResponseCode in (401, 403)
+| summarize
+    Denials = count(),
+    LastSeen = max(TimeGenerated),
+    SampleCorrelationId = any(CorrelationId)
+    by ResponseCode, ApiId, OperationId, ProductId, LastErrorSection, LastErrorReason
+| extend DenialType = case(
+    ResponseCode == 401, "Authentication, token missing invalid or expired",
+    ResponseCode == 403, "Authorization, role product address or scope not permitted",
+    "Other")
+| order by Denials desc;
+
+
+// =============================================================================
+// 09. Recent gateway decisions for the security block, metadata only
+// Demo segment: security
+// =============================================================================
+let lookback = 30m;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where ResponseCode in (400, 401, 403, 429)
+| project
+    TimeGenerated,
+    CorrelationId,
+    ApiId,
+    OperationId,
+    ProductId,
+    ApimSubscriptionId,
+    ResponseCode,
+    LastErrorSource,
+    LastErrorSection,
+    LastErrorReason,
+    CallerIpAddress
+| order by TimeGenerated desc
+| take 50;
+
+
+// =============================================================================
+// 10. Throttling and quota enforcement, 429
+// Demo segment: security, AI gateway
+// Demo reason codes: rate_limit_exceeded, token_limit_exceeded
+// =============================================================================
+let lookback = 2h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where ResponseCode == 429
+| summarize
+    Throttled = count(),
+    DistinctSubscriptions = dcount(ApimSubscriptionId),
+    LastSeen = max(TimeGenerated)
+    by ApiId, OperationId, ProductId, LastErrorSection, LastErrorReason
+| order by Throttled desc;
+
+
+// =============================================================================
+// 11. Allowed versus throttled requests over time
+// Demo segment: security, AI gateway
+// =============================================================================
+let lookback = 1h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| summarize
+    Allowed = countif(ResponseCode != 429),
+    Throttled = countif(ResponseCode == 429)
+    by bin(TimeGenerated, 1m)
+| render timechart;
+
+
+// =============================================================================
+// 12. End to end correlation lookup for one request
+// Demo segment: monitoring, security, audit
+// Paste the value of the X-Correlation-Id response header shown on screen.
+// =============================================================================
+let targetCorrelationId = "";  // paste the correlation id returned to the caller
+let lookback = 24h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where isnotempty(targetCorrelationId) and CorrelationId =~ targetCorrelationId
+| project
+    TimeGenerated,
+    CorrelationId,
+    ApiId,
+    ApiRevision,
+    OperationId,
+    ProductId,
+    ApimSubscriptionId,
+    HttpMethod = Method,
+    ResponseCode,
+    BackendResponseCode,
+    TotalTime,
+    BackendTime,
+    Cache,
+    LastErrorSource,
+    LastErrorSection,
+    LastErrorReason
+| order by TimeGenerated asc;
+
+
+// =============================================================================
+// 13. Correlate gateway logs with Application Insights request telemetry
+// Demo segment: monitoring
+// Assumption: APIM propagates the correlation id as the Application Insights operation
+// id. Verify this mapping in the target environment before relying on it.
+// =============================================================================
+let lookback = 2h;
+let gateway =
+    ApiManagementGatewayLogs
+    | where TimeGenerated > ago(lookback)
+    | project TimeGenerated, CorrelationId, ApiId, OperationId, ResponseCode, TotalTime;
+let appTelemetry =
+    AppRequests
+    | where TimeGenerated > ago(lookback)
+    | project AppOperationId = OperationId, AppName = Name, AppResultCode = ResultCode, AppDurationMs = DurationMs;
+gateway
+| join kind=leftouter appTelemetry on $left.CorrelationId == $right.AppOperationId
+| project TimeGenerated, CorrelationId, ApiId, OperationId, ResponseCode, TotalTime, AppName, AppResultCode, AppDurationMs
+| order by TimeGenerated desc
+| take 100;
+
+
+// =============================================================================
+// 14. Cache effectiveness by API and operation
+// Demo segment: core APIM, Document Search
+// The gateway Cache column is populated by the HTTP response cache, which this package uses
+// on getDocumentById. listProducts and searchDocuments use the internal value cache and
+// report their outcome in the X-Demo-Cache response header instead, so they do not appear
+// here. An empty result means no response-cached operation was called in the window.
+// =============================================================================
+let lookback = 1h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where isnotempty(Cache)
+| summarize Calls = count() by Cache, ApiId, OperationId
+| order by ApiId asc, Calls desc;
+
+
+// =============================================================================
+// 15. Cache hit ratio
+// Demo segment: Document Search
+// Response-cached operations only. See the note on block 14.
+// =============================================================================
+let lookback = 1h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where Cache in~ ("hit", "miss")
+| summarize
+    Calls = count(),
+    Hits = countif(Cache =~ "hit"),
+    Misses = countif(Cache =~ "miss"),
+    P50Ms = percentile(TotalTime, 50)
+    by ApiId, OperationId
+| extend HitRatePercent = round(todouble(Hits) * 100 / todouble(Calls), 2)
+| project ApiId, OperationId, Calls, Hits, Misses, HitRatePercent, P50Ms
+| order by HitRatePercent desc;
+
+
+// =============================================================================
+// 16. Latency for cached versus uncached responses
+// Demo segment: Document Search
+// Response-cached operations only. See the note on block 14.
+// =============================================================================
+let lookback = 1h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where Cache in~ ("hit", "miss")
+| summarize
+    Calls = count(),
+    P50 = percentile(TotalTime, 50),
+    P95 = percentile(TotalTime, 95)
+    by Cache, OperationId
+| order by OperationId asc, Cache asc;
+
+
+// =============================================================================
+// 17. Token metrics emitted by the llm-emit-token-metric policy
+// Demo segment: AI gateway
+// Metric names follow the policy defaults. The dimensions below must be enabled in the
+// policy on the AI Assistant API. Adjust the dimension keys if the policy uses a
+// different set.
+// =============================================================================
+let lookback = 2h;
+let tokenMetricNames = dynamic(["Prompt Tokens", "Completion Tokens", "Total Tokens"]);
+AppMetrics
+| where TimeGenerated > ago(lookback)
+| where Name in (tokenMetricNames)
+| extend
+    ApiRef = tostring(Properties["API ID"]),
+    OperationRef = tostring(Properties["Operation ID"]),
+    ProductRef = tostring(Properties["Product ID"]),
+    SubscriptionRef = tostring(Properties["Subscription ID"])
+| summarize Tokens = sum(Sum), Emissions = sum(ItemCount) by Name, ApiRef, OperationRef, ProductRef
+| order by Tokens desc;
+
+
+// =============================================================================
+// 18. Total token consumption trend for cost and capacity discussion
+// Demo segment: AI gateway
+// ProductRef is apim-demo-internal for internal callers. apim-demo-partner should never appear
+// here, because the partner product excludes the AI Assistant API.
+// =============================================================================
+let lookback = 4h;
+AppMetrics
+| where TimeGenerated > ago(lookback)
+| where Name == "Total Tokens"
+| extend ProductRef = tostring(Properties["Product ID"])
+| summarize Tokens = sum(Sum) by bin(TimeGenerated, 5m), ProductRef
+| render timechart;
+
+
+// =============================================================================
+// 19. AI gateway token accounting by deployment
+// Demo segment: AI gateway
+// Message content columns are intentionally excluded from the projection. Column
+// availability varies by gateway version, confirm before relying on it.
+// =============================================================================
+let lookback = 2h;
+ApiManagementGatewayLlmLog
+| where TimeGenerated > ago(lookback)
+| summarize
+    Requests = dcount(CorrelationId),
+    PromptTokenTotal = sum(PromptTokens),
+    CompletionTokenTotal = sum(CompletionTokens),
+    TotalTokenTotal = sum(TotalTokens)
+    by DeploymentName
+| extend AverageTokensPerRequest = round(todouble(TotalTokenTotal) / todouble(Requests), 1)
+| order by TotalTokenTotal desc;
+
+
+// =============================================================================
+// 20. Content safety and prompt shield decisions
+// Demo segment: AI gateway, security
+//
+// Sources, and why these two
+//   Blocked requests   ApiManagementGatewayLogs. llm-content-safety is declared at API scope
+//                      in policies\ai-assistant\api-policy.xml with shield-prompt and
+//                      enforce-on-completions enabled. When it rejects a request the policy
+//                      name lands in LastErrorSource, and the error envelope fragment in
+//                      policies\fragments\ maps that source to the content_safety_blocked
+//                      reason code returned to the caller together with the X-Demo-Safety
+//                      response header. The status code is not hard coded in this query, it
+//                      is grouped, so the result shows what the gateway actually returned.
+//   Screened requests  AppTraces. The telemetry redaction fragment in policies\fragments\
+//                      emits one information severity trace per accepted request, carrying
+//                      correlationId, apiId, apiRevision, operationId, productId, callerRole,
+//                      maxAccessLevel, and syntheticData. The fragment is included after the
+//                      content safety statement, so a trace row means the request passed the
+//                      screen.
+//
+// Known limits of this view
+//   Caller role is available for accepted requests only, because the screen runs before the
+//   trace is emitted. Blocked rows report the role as not recorded rather than guessing. The
+//   createSafetyReview operation is deliberately excluded from the blocking policy and reports
+//   its verdict in the response body, and response bodies are not captured by the diagnostic,
+//   so that verdict does not appear here.
+//
+// Only decision metadata is read. No prompt text and no completion text.
+// =============================================================================
+let lookback = 4h;
+let assistantApiId = "ai-assistant-api";   // empty includes every API
+let blocked =
+    ApiManagementGatewayLogs
+    | where TimeGenerated > ago(lookback)
+    | where isnotempty(LastErrorSource) and LastErrorSource contains "content-safety"
+    | where isempty(assistantApiId) or ApiId =~ assistantApiId
+    | extend
+        Decision = "Blocked by content safety",
+        Stage = case(
+            LastErrorSection =~ "outbound", "Completion screen",
+            LastErrorSection =~ "inbound", "Prompt and injection screen",
+            "Other pipeline stage"),
+        CallerRole = "Not recorded, the screen runs before the trace",
+        Reason = LastErrorReason
+    | summarize Requests = count(), LastSeen = max(TimeGenerated)
+        by Decision, Stage, ResponseCode, ApiId, OperationId, ProductId, CallerRole, Reason;
+let screened =
+    AppTraces
+    | where TimeGenerated > ago(lookback)
+    | where tostring(Properties["syntheticData"]) == "true"
+    | extend
+        ApiId = tostring(Properties["apiId"]),
+        OperationId = tostring(Properties["operationId"]),
+        ProductId = tostring(Properties["productId"]),
+        CallerRole = tostring(Properties["callerRole"])
+    | where isempty(assistantApiId) or ApiId =~ assistantApiId
+    | extend
+        Decision = iff(
+            isnotempty(assistantApiId) and ApiId =~ assistantApiId,
+            "Screened and allowed",
+            "Accepted, content safety applies to the assistant API"),
+        Stage = "Inbound accepted",
+        ResponseCode = int(null),
+        Reason = ""
+    | summarize Requests = count(), LastSeen = max(TimeGenerated)
+        by Decision, Stage, ResponseCode, ApiId, OperationId, ProductId, CallerRole, Reason;
+union blocked, screened
+| order by Decision asc, Requests desc;
+
+
+// =============================================================================
+// 21. Audit metadata trail, who called what and what the gateway decided
+// Demo segment: security, governance discussion
+// Metadata only. No payloads, no prompts, no credentials.
+// =============================================================================
+let lookback = 24h;
+let filterProductId = "";       // apim-demo-internal or apim-demo-partner, empty includes both
+let filterSubscriptionId = "";  // optional APIM subscription scope
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| where isempty(filterProductId) or ProductId =~ filterProductId
+| where isempty(filterSubscriptionId) or ApimSubscriptionId =~ filterSubscriptionId
+| extend Decision = case(
+    ResponseCode == 401, "Denied, authentication",
+    ResponseCode == 403, "Denied, authorization",
+    ResponseCode == 429, "Denied, rate or token budget",
+    ResponseCode >= 500, "Backend or gateway error",
+    ResponseCode >= 400, "Denied, validation or safety",
+    "Allowed")
+| project
+    TimeGenerated,
+    CorrelationId,
+    Decision,
+    ResponseCode,
+    ApiId,
+    ApiRevision,
+    OperationId,
+    ProductId,
+    ApimSubscriptionId,
+    CallerIpAddress,
+    TotalTime
+| order by TimeGenerated desc
+| take 200;
+
+
+// =============================================================================
+// 22. Audit integrity, telemetry continuity and payload capture confirmation
+// Demo segment: governance discussion
+// Confirms telemetry continuity and confirms that message content logging is off.
+// PayloadColumnsPresent must stay 0. A non zero value means payload capture was enabled
+// somewhere in the diagnostic settings and should be treated as a finding.
+// =============================================================================
+let lookback = 24h;
+let payloadColumns = dynamic([
+    "RequestBody", "ResponseBody", "BackendRequestBody", "BackendResponseBody",
+    "RequestMessages", "ResponseMessages"]);
+let continuity =
+    ApiManagementGatewayLogs
+    | where TimeGenerated > ago(lookback)
+    | summarize Calls = count() by bin(TimeGenerated, 1h)
+    | summarize
+        HoursWithData = count(),
+        FirstHour = min(TimeGenerated),
+        LastHour = max(TimeGenerated),
+        MinCallsInAnHour = min(Calls)
+    | extend Check = "Telemetry continuity", PayloadColumnsPresent = 0;
+let payloadCheck =
+    ApiManagementGatewayLogs
+    | where TimeGenerated > ago(lookback)
+    | take 1
+    | extend AvailableColumns = bag_keys(pack_all())
+    | mv-expand ColumnName = AvailableColumns to typeof(string)
+    | where ColumnName in (payloadColumns)
+    | summarize PayloadColumnsPresent = count()
+    | extend
+        Check = "Payload capture disabled",
+        HoursWithData = int(null),
+        FirstHour = datetime(null),
+        LastHour = datetime(null),
+        MinCallsInAnHour = long(null);
+union continuity, payloadCheck
+| project Check, HoursWithData, FirstHour, LastHour, MinCallsInAnHour, PayloadColumnsPresent;
+
+
+// =============================================================================
+// 23. Role activity from gateway trace metadata
+// Demo segment: security, Document Search, governance discussion
+// Shows which validated role claims were active and at what maximum access level.
+// Expected values are ProductAdmin, ProductEditor, Partner.Read, and ReadOnly.
+// Role is trace metadata, not a payload field. No document content is read.
+// =============================================================================
+let lookback = 4h;
+AppTraces
+| where TimeGenerated > ago(lookback)
+| where tostring(Properties["syntheticData"]) == "true"
+| extend
+    CallerRole = tostring(Properties["callerRole"]),
+    MaxAccessLevel = toint(Properties["maxAccessLevel"]),
+    ApiRef = tostring(Properties["apiId"]),
+    OperationRef = tostring(Properties["operationId"]),
+    ProductRef = tostring(Properties["productId"])
+| where isnotempty(CallerRole)
+| summarize
+    Requests = count(),
+    Operations = dcount(OperationRef),
+    LastSeen = max(TimeGenerated)
+    by CallerRole, MaxAccessLevel, ApiRef, ProductRef
+| order by CallerRole asc, Requests desc;
+
+
+// =============================================================================
+// 24. API version and revision adoption
+// Demo segment: core APIM
+// Confirms which revision answered. The same value is returned to the caller in the
+// X-Api-Revision response header.
+// =============================================================================
+let lookback = 24h;
+ApiManagementGatewayLogs
+| where TimeGenerated > ago(lookback)
+| summarize
+    Calls = count(),
+    Failures = countif(IsRequestSuccess == false),
+    LastSeen = max(TimeGenerated)
+    by ApiId, ApiRevision
+| order by ApiId asc, Calls desc;
+
+
+// =============================================================================
+// 25. Telemetry readiness check before a session
+// Demo segment: pre-session verification
+// Run this after the warm-up calls. Every row should report a non zero count before the
+// session starts. AppTraces depends on diagnostic verbosity information. AppMetrics and
+// ApiManagementGatewayLlmLog depend on at least one AI Assistant call during warm-up.
+// =============================================================================
+let lookback = 1h;
+let gatewayRows =
+    ApiManagementGatewayLogs
+    | where TimeGenerated > ago(lookback)
+    | summarize Rows = count(), LastSeen = max(TimeGenerated)
+    | extend Source = "ApiManagementGatewayLogs";
+let llmRows =
+    ApiManagementGatewayLlmLog
+    | where TimeGenerated > ago(lookback)
+    | summarize Rows = count(), LastSeen = max(TimeGenerated)
+    | extend Source = "ApiManagementGatewayLlmLog";
+let metricRows =
+    AppMetrics
+    | where TimeGenerated > ago(lookback)
+    | where Name in ("Prompt Tokens", "Completion Tokens", "Total Tokens")
+    | summarize Rows = count(), LastSeen = max(TimeGenerated)
+    | extend Source = "AppMetrics token metrics";
+let traceRows =
+    AppTraces
+    | where TimeGenerated > ago(lookback)
+    | where tostring(Properties["syntheticData"]) == "true"
+    | summarize Rows = count(), LastSeen = max(TimeGenerated)
+    | extend Source = "AppTraces gateway metadata";
+let requestRows =
+    AppRequests
+    | where TimeGenerated > ago(lookback)
+    | summarize Rows = count(), LastSeen = max(TimeGenerated)
+    | extend Source = "AppRequests";
+union gatewayRows, llmRows, metricRows, traceRows, requestRows
+| project Source, Rows, LastSeen
+| order by Source asc;

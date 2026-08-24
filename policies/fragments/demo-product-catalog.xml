@@ -1,0 +1,114 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-product-catalog
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-product-catalog" />.
+      Section:     inbound
+
+      Purpose
+        Provide the deterministic synthetic record set used by the mocked Products API operations.
+        The Products API has no backend service in this demonstration. The gateway answers from
+        this catalog so the governance, versioning, authorization, redaction, and caching behavior
+        can be shown without provisioning a catalog system.
+
+      SYNTHETIC DEMONSTRATION DATA
+        Every product, person, supplier, product line, specification, and document reference below
+        is fictional and matches data\products.json and data\documents.json so that the gateway,
+        the local fallback server, and the package tests all return the same identifiers.
+
+      Variables produced
+        demoProductCatalog    JArray of synthetic product records.
+        demoDocumentCatalog   JArray of synthetic product document entries.
+
+      Row format
+        Each row is a pipe delimited string parsed into a JObject. Semicolons separate the values
+        inside an array field. No source value contains a pipe, a semicolon, or an apostrophe, so
+        the split is unambiguous and the policy expression needs no escaping helper.
+  -->
+  <set-variable name="demoProductCatalog" value='@{
+      var rows = new [] {
+          "PROD-DEMO-0001|Sample Cordless Drill Kit, Model DX-100|Active|Hardware|Demo Power Tools Line|2026-01-14|2026-06-02|Public|1|true|Avery Sample|Rowan Placeholder|DOC-DEMO-0001;DOC-DEMO-0002|ProductAdmin;ProductEditor;Partner.Read;ReadOnly|tools;catalog;public-summary|SPEC-101|Sample rated torque of 42 newton meters across two generated speed ranges.|Baseline|Fictional two speed cordless drill kit with a demonstration battery pack and charger. Generated for demonstration purposes only.",
+          "PROD-DEMO-0002|Placeholder Smart Thermostat, Model TH-220|In Review|Hardware|Demo Connected Home Line|2026-02-03|2026-07-18|Internal|2|true|Jordan Fictitious|Casey Testcase|DOC-DEMO-0003;DOC-DEMO-0004;DOC-DEMO-0005|ProductAdmin;ProductEditor;Partner.Read|connected-home;firmware;partner-shared|SPEC-204|Sample firmware channel that publishes a generated release every 90 placeholder days.|Standard|Fictional connected thermostat with a demonstration firmware channel and a simulated partner installer program. Generated for demonstration purposes only.",
+          "PROD-DEMO-0003|Demonstration Water Filtration Cartridge, Model WF-15|Pilot|Accessory|Demo Home Water Line|2026-02-27|2026-07-30|Internal|2|false|Morgan Example|Rowan Placeholder|DOC-DEMO-0006;DOC-DEMO-0007|ProductAdmin;ProductEditor|accessory;internal-only;testing|SPEC-118|Sample service interval of 180 generated days or 2,000 sample liters, whichever comes first.|Baseline|Fictional replacement filtration cartridge used to demonstrate accessory records and internal test documentation. Generated for demonstration purposes only.",
+          "PROD-DEMO-0004|Synthetic Industrial Sensor Module, Model SM-400|Pre-Release|Component|Demo Industrial Sensing Line|2026-03-11|2026-08-04|Restricted|3|false|Avery Sample|Quinn Synthetic|DOC-DEMO-0008;DOC-DEMO-0009;DOC-DEMO-0010|ProductAdmin;ProductEditor|component;restricted;pricing|SPEC-311|Sample sampling rate of 500 generated readings per second on a placeholder industrial bus.|Premium|Fictional industrial sensor module with demonstration tiered pricing and a simulated single source supplier arrangement. Generated for demonstration purposes only.",
+          "PROD-DEMO-0005|Fictional Solar Charge Controller, Model SC-30|In Review|Component|Demo Energy Line|2026-04-06|2026-08-11|Restricted|3|false|Harper Mockdata|Casey Testcase|DOC-DEMO-0011;DOC-DEMO-0012|ProductAdmin;ProductEditor|component;restricted;roadmap|SPEC-276|Sample continuous output of 30 generated amperes with a placeholder thermal derating curve.|Standard|Fictional solar charge controller used to demonstrate restricted quality and roadmap material. Generated for demonstration purposes only.",
+          "PROD-DEMO-0006|Confidential Prototype Battery Pack, Model BP-900|Embargoed|Component|Demo Energy Line|2026-04-22|2026-08-15|Confidential|4|false|Riley Demoson|Quinn Synthetic|DOC-DEMO-0013|ProductAdmin|confidential;product-admin-only;prototype|SPEC-090|Confidential placeholder entry. No substantive specification values are published in this package.|Confidential|Fictional unreleased prototype used to demonstrate confidential record handling. Contents are placeholder text only and are generated for demonstration purposes.",
+          "PROD-DEMO-0007|Sample Ergonomic Office Chair, Model EC-12|Discontinued|Accessory|Demo Workspace Line|2025-11-19|2026-05-09|Public|1|true|Morgan Example|Rowan Placeholder|DOC-DEMO-0014|ProductAdmin;ProductEditor;Partner.Read;ReadOnly|workspace;discontinued;public-summary|SPEC-402|Sample seat height range of 42 to 52 generated centimeters with a placeholder tilt lock.|Baseline|Fictional discontinued office chair kept in the catalog to demonstrate publishable summaries for retired products. Generated for demonstration purposes only.",
+          "PROD-DEMO-0008|Demonstration Fleet Telematics Unit, Model FT-77|Pre-Release|Hardware|Demo Fleet Line|2026-05-18|2026-08-12|Restricted|3|false|Jordan Fictitious|Harper Mockdata|DOC-DEMO-0015;DOC-DEMO-0016|ProductAdmin;ProductEditor|fleet;restricted;packaging|SPEC-155|Sample reporting interval of 30 generated seconds over a placeholder cellular profile.|Premium|Fictional fleet telematics unit used to demonstrate restricted datasheet and packaging material. Generated for demonstration purposes only."
+      };
+      var catalog = new JArray();
+      foreach (var row in rows) {
+          var f = row.Split(&apos;|&apos;);
+          var record = new JObject();
+          record["productId"] = f[0];
+          record["name"] = f[1];
+          record["lifecycleStatus"] = f[2];
+          record["category"] = f[3];
+          record["productLine"] = f[4];
+          record["launchDate"] = f[5];
+          record["lastUpdated"] = f[6];
+          record["classification"] = f[7];
+          record["accessLevel"] = int.Parse(f[8]);
+          record["partnerShared"] = f[9] == "true";
+          record["productManager"] = f[10];
+          record["supportEngineer"] = f[11];
+          record["documentIds"] = new JArray(f[12].Split(&apos;;&apos;));
+          record["allowedRoles"] = new JArray(f[13].Split(&apos;;&apos;));
+          record["tags"] = new JArray(f[14].Split(&apos;;&apos;));
+          var specification = new JObject();
+          specification["code"] = f[15];
+          specification["description"] = f[16];
+          specification["tier"] = f[17];
+          record["specifications"] = new JArray(specification);
+          record["summary"] = f[18];
+          record["syntheticData"] = true;
+          record["syntheticMarker"] = "SYNTHETIC-DEMO-DATA";
+          catalog.Add(record);
+      }
+      return catalog;
+  }' />
+  <set-variable name="demoDocumentCatalog" value='@{
+      var rows = new [] {
+          "DOC-DEMO-0001|PROD-DEMO-0001|Product Specification, Cordless Drill Kit DX-100|Specification|Public|1|ProductAdmin;ProductEditor;Partner.Read;ReadOnly|Sample Catalog Portal|Rowan Placeholder|2026-01-09|2026-01-15|specification;tools;public-summary|Published specification for demonstration model DX-100 lists a sample rated torque of 42 newton meters and a generated charge time of 45 minutes.",
+          "DOC-DEMO-0002|PROD-DEMO-0001|Incoming Quality Report, Drill Kit Assembly Line|Quality Report|Internal|2|ProductAdmin;ProductEditor;Partner.Read|Demo Documentation Library|Rowan Placeholder|2026-01-10|2026-01-16|quality;internal;manufacturing|Quality report for the simulated assembly line lists 42 sampled units during the review window, including 6 units flagged for a placeholder torque variance.",
+          "DOC-DEMO-0003|PROD-DEMO-0002|Partner Launch Brief, Smart Thermostat TH-220|Partner Brief|Public|1|ProductAdmin;ProductEditor;Partner.Read;ReadOnly|Sample Catalog Portal|Casey Testcase|2026-01-28|2026-02-04|partner-brief;public-summary;launch|Published partner brief for demonstration model TH-220 lists a single launch region and a sample list price of 240 demo dollars.",
+          "DOC-DEMO-0004|PROD-DEMO-0002|Firmware Release Notes, Thermostat Build 2026.02|Release Notes|Internal|2|ProductAdmin;ProductEditor;Partner.Read|Simulated Partner Portal Feed|Casey Testcase|2026-02-01|2026-02-07|release-notes;internal;firmware|Firmware release notes show two scheduling features rebuilt after the posted code freeze in the demonstration timeline.",
+          "DOC-DEMO-0005|PROD-DEMO-0002|Restricted Supplier Agreement Extract, Thermostat Sensor Terms|Supplier Agreement|Restricted|3|ProductAdmin;ProductEditor|Demo Documentation Library|Jordan Fictitious|2026-02-12|2026-02-16|supplier-agreement;restricted;firmware|Extract of the fictional supplier terms describing how the demonstration firmware release schedule and the sensor supply commitment are linked.",
+          "DOC-DEMO-0006|PROD-DEMO-0003|Filtration Endurance Test Report, Simulated Bench Run|Test Report|Internal|2|ProductAdmin;ProductEditor|Sample Catalog Portal|Rowan Placeholder|2026-02-20|2026-02-28|test-report;internal;accessory|Test report lists 23 demonstration bench runs that share the same generated cartridge lot number.",
+          "DOC-DEMO-0007|PROD-DEMO-0003|Cartridge Change Log, Generated Revision History|Change Log|Internal|2|ProductAdmin;ProductEditor|Training Dataset Generator|Morgan Example|2026-02-21|2026-03-01|change-log;internal;accessory|Change log groups the demonstration revisions into four generated build identifiers with matching tooling profiles.",
+          "DOC-DEMO-0008|PROD-DEMO-0004|Restricted Pricing Sheet, Sensor Module Volume Tiers|Pricing Sheet|Restricted|3|ProductAdmin;ProductEditor|Demo Documentation Library|Quinn Synthetic|2026-03-05|2026-03-12|pricing;restricted;component|Pricing sheet shows three demonstration volume tiers applied to simulated model SM-400 within a five day generated window.",
+          "DOC-DEMO-0009|PROD-DEMO-0004|Synthetic Supplier Agreement, Sensor Module Quarter 1|Supplier Agreement|Restricted|3|ProductAdmin;ProductEditor|Sample Catalog Portal|Avery Sample|2026-03-31|2026-04-06|supplier-agreement;restricted;sourcing|Supplier agreement commits 62,400 sample units to demonstration lines that are not on the approved sourcing list.",
+          "DOC-DEMO-0010|PROD-DEMO-0004|Simulated Support Bulletin Thread, Sensor Calibration|Support Bulletin|Internal|2|ProductAdmin;ProductEditor|Training Dataset Generator|Quinn Synthetic|2026-03-18|2026-03-25|support;internal;component|Bulletin thread records a demonstration request to bypass the second calibration approval step for module shipments.",
+          "DOC-DEMO-0011|PROD-DEMO-0005|Charge Controller Quality Report, Generated Batch Ledger|Quality Report|Restricted|3|ProductAdmin;ProductEditor|Demo Documentation Library|Casey Testcase|2026-04-02|2026-04-10|quality;restricted;energy|Batch ledger shows 14 demonstration builds recorded under a thermal profile that the synthetic design terms exclude.",
+          "DOC-DEMO-0012|PROD-DEMO-0005|Synthetic Roadmap Extract, Charge Controller Milestones|Roadmap|Restricted|3|ProductAdmin;ProductEditor|Sample Catalog Portal|Harper Mockdata|2026-04-03|2026-04-11|roadmap;restricted;energy|Extract lists the milestone gates in the fabricated roadmap and the exclusion that applies to thermal profile SYN-THR-31.",
+          "DOC-DEMO-0013|PROD-DEMO-0006|Confidential Prototype Roadmap Placeholder|Roadmap|Confidential|4|ProductAdmin|Demo Documentation Library|Riley Demoson|2026-04-20|2026-04-25|roadmap;confidential;product-admin-only|Confidential placeholder roadmap used only to demonstrate that confidential material is withheld from every persona except the product administrator persona.",
+          "DOC-DEMO-0014|PROD-DEMO-0007|Compliance Summary, Demonstration Office Chair|Compliance Summary|Public|1|ProductAdmin;ProductEditor;Partner.Read;ReadOnly|Simulated Partner Portal Feed|Rowan Placeholder|2025-11-12|2025-11-20|compliance;public-summary;workspace|Compliance summary states that two quarterly stability declarations were filed after the deadline for a demonstration product line.",
+          "DOC-DEMO-0015|PROD-DEMO-0008|Telematics Datasheet, Generated Reporting Profiles|Datasheet|Restricted|3|ProductAdmin;ProductEditor|Training Dataset Generator|Harper Mockdata|2026-05-12|2026-05-20|datasheet;restricted;fleet|Datasheet shows one generated reporting profile attached to nine demonstration fleet configurations across three simulated regions.",
+          "DOC-DEMO-0016|PROD-DEMO-0008|Packaging Guide, Synthetic Transfer Log|Packaging Guide|Restricted|3|ProductAdmin;ProductEditor|Demo Documentation Library|Jordan Fictitious|2026-05-14|2026-05-22|packaging;restricted;fleet|Transfer log records five demonstration packaging handoffs for the datasheet configurations with matching generated pallet numbers."
+      };
+      var catalog = new JArray();
+      foreach (var row in rows) {
+          var f = row.Split(&apos;|&apos;);
+          var record = new JObject();
+          record["documentId"] = f[0];
+          record["productId"] = f[1];
+          record["title"] = f[2];
+          record["documentType"] = f[3];
+          record["classification"] = f[4];
+          record["accessLevel"] = int.Parse(f[5]);
+          record["allowedRoles"] = new JArray(f[6].Split(&apos;;&apos;));
+          record["source"] = f[7];
+          record["owner"] = f[8];
+          record["publishedDate"] = f[9];
+          record["ingestedDate"] = f[10];
+          record["tags"] = new JArray(f[11].Split(&apos;;&apos;));
+          record["excerpt"] = f[12];
+          record["syntheticData"] = true;
+          record["syntheticMarker"] = "SYNTHETIC-DEMO-DATA";
+          catalog.Add(record);
+      }
+      return catalog;
+  }' />
+</fragment>

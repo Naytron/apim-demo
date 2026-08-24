@@ -1,0 +1,227 @@
+<policies>
+  <!--
+      Azure API Management demonstration - Products API, listProducts operation policy.
+
+      Type:   FULL POLICY DOCUMENT. Applied to the listProducts operation as a
+              Microsoft.ApiManagement/service/apis/operations/policies resource, format rawxml.
+      Scope:  Operation
+
+      Shows
+        1. rewrite-uri, so the published path is decoupled from the canonical backend path.
+        2. A deterministic synthetic mock response produced entirely at the gateway.
+        3. Version and revision reporting on every response.
+        4. Role scoped visibility. A record the caller may not see is never returned and never
+           counted, rather than being returned and hidden by a client.
+        5. A caching example whose key includes the caller identity, the resolved role, and the
+           full query shape, so one caller can never be served another caller's result set.
+
+           cache-lookup-value and cache-store-value are used here rather than cache-lookup and
+           cache-store. Standard response caching applies to every tier, including Standard v2,
+           but it stores the response that came back from a backend. This operation answers from
+           a gateway mock with return-response, which cancels the pipeline, so there is no
+           backend response for cache-store to store. The value cache is the correct primitive
+           for a response the gateway composed itself.
+
+      Query contract
+        lifecycleStatus, category, classification, partnerShared, q, page, and pageSize are the
+        parameters declared by listProducts in apis\products-api.openapi.json. Nothing else is
+        read from the request.
+  -->
+  <inbound>
+    <base />
+    <rewrite-uri template="/api/v1/product-index" copy-unmatched-params="true" />
+    <include-fragment fragment-id="demo-product-catalog" />
+    <set-variable name="demoCacheKey" value='@{
+        var q = context.Request.Url.Query;
+        var parts = new [] {
+            "products-list",
+            context.Api.Revision ?? "1",
+            (string)context.Variables["demoCallerObjectId"],
+            (string)context.Variables["demoCallerRole"],
+            q.GetValueOrDefault("lifecycleStatus", ""),
+            q.GetValueOrDefault("category", ""),
+            q.GetValueOrDefault("classification", ""),
+            q.GetValueOrDefault("partnerShared", ""),
+            q.GetValueOrDefault("q", ""),
+            q.GetValueOrDefault("page", "1"),
+            q.GetValueOrDefault("pageSize", "10")
+        };
+        return string.Join("|", parts);
+    }' />
+    <cache-lookup-value
+        key='@((string)context.Variables["demoCacheKey"])'
+        variable-name="demoCachedProductList"
+        caching-type="internal" />
+    <choose>
+      <when condition='@(context.Variables.ContainsKey("demoCachedProductList"))'>
+        <return-response>
+          <set-status code="200" reason="OK" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="X-Correlation-Id" exists-action="override">
+            <value>@((string)context.Variables["demoCorrelationId"])</value>
+          </set-header>
+          <set-header name="X-Api-Version" exists-action="override">
+            <value>@(string.IsNullOrEmpty(context.Api.Version) ? "v1" : context.Api.Version)</value>
+          </set-header>
+          <set-header name="X-Api-Revision" exists-action="override">
+            <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+          </set-header>
+          <set-header name="X-Demo-Caller-Role" exists-action="override">
+            <value>@((string)context.Variables["demoCallerRole"])</value>
+          </set-header>
+          <set-header name="X-Demo-Cache" exists-action="override">
+            <value>HIT</value>
+          </set-header>
+          <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+            <value>true</value>
+          </set-header>
+          <set-header name="X-Content-Type-Options" exists-action="override">
+            <value>nosniff</value>
+          </set-header>
+          <set-header name="Cache-Control" exists-action="override">
+            <value>no-store</value>
+          </set-header>
+          <set-body>@((string)context.Variables["demoCachedProductList"])</set-body>
+        </return-response>
+      </when>
+    </choose>
+    <set-variable name="demoProductListPayload" value='@{
+        var catalog = (JArray)context.Variables["demoProductCatalog"];
+        var documents = (JArray)context.Variables["demoDocumentCatalog"];
+        var role = (string)context.Variables["demoCallerRole"];
+        var maxLevel = (int)context.Variables["demoMaxAccessLevel"];
+        var partnerOnly = (bool)context.Variables["demoPartnerOnly"];
+        var query = context.Request.Url.Query;
+
+        var lifecycleFilter = query.GetValueOrDefault("lifecycleStatus", string.Empty);
+        var categoryFilter = query.GetValueOrDefault("category", string.Empty);
+        var classificationFilter = query.GetValueOrDefault("classification", string.Empty);
+        var partnerFilter = query.GetValueOrDefault("partnerShared", string.Empty);
+        var freeText = query.GetValueOrDefault("q", string.Empty);
+
+        int page;
+        if (!int.TryParse(query.GetValueOrDefault("page", "1"), out page) || page &lt; 1) { page = 1; }
+        int pageSize;
+        if (!int.TryParse(query.GetValueOrDefault("pageSize", "10"), out pageSize) || pageSize &lt; 1) { pageSize = 10; }
+        if (pageSize &gt; 50) { pageSize = 50; }
+
+        var visible = new JArray();
+        foreach (var item in catalog) {
+            var record = (JObject)item;
+            if ((int)record["accessLevel"] &gt; maxLevel) { continue; }
+            var allowed = false;
+            foreach (var allowedRole in (JArray)record["allowedRoles"]) {
+                if ((string)allowedRole == role) { allowed = true; break; }
+            }
+            if (!allowed) { continue; }
+            if (partnerOnly &amp;&amp; !(bool)record["partnerShared"]) { continue; }
+
+            if (!string.IsNullOrEmpty(lifecycleFilter) &amp;&amp; (string)record["lifecycleStatus"] != lifecycleFilter) { continue; }
+            if (!string.IsNullOrEmpty(categoryFilter) &amp;&amp; (string)record["category"] != categoryFilter) { continue; }
+            if (!string.IsNullOrEmpty(classificationFilter) &amp;&amp; (string)record["classification"] != classificationFilter) { continue; }
+            if (!string.IsNullOrEmpty(partnerFilter)) {
+                var wantPartner = partnerFilter.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if ((bool)record["partnerShared"] != wantPartner) { continue; }
+            }
+            if (!string.IsNullOrEmpty(freeText)) {
+                var haystack = ((string)record["name"] + " " + (string)record["summary"]).ToLowerInvariant();
+                if (!haystack.Contains(freeText.ToLowerInvariant())) { continue; }
+            }
+
+            var documentCount = 0;
+            foreach (var documentItem in documents) {
+                var doc = (JObject)documentItem;
+                if ((string)doc["productId"] != (string)record["productId"]) { continue; }
+                if ((int)doc["accessLevel"] &gt; maxLevel) { continue; }
+                var docAllowed = false;
+                foreach (var allowedRole in (JArray)doc["allowedRoles"]) {
+                    if ((string)allowedRole == role) { docAllowed = true; break; }
+                }
+                if (docAllowed) { documentCount++; }
+            }
+
+            var summary = new JObject();
+            summary["productId"] = record["productId"];
+            summary["name"] = record["name"];
+            summary["lifecycleStatus"] = record["lifecycleStatus"];
+            summary["category"] = record["category"];
+            summary["classification"] = record["classification"];
+            summary["accessLevel"] = record["accessLevel"];
+            summary["partnerShared"] = record["partnerShared"];
+            summary["launchDate"] = record["launchDate"];
+            summary["lastUpdated"] = record["lastUpdated"];
+            summary["documentCount"] = documentCount;
+            summary["syntheticData"] = true;
+            visible.Add(summary);
+        }
+
+        var totalCount = visible.Count;
+        var skip = (page - 1) * pageSize;
+        var pageItems = new JArray();
+        for (var i = skip; i &lt; totalCount &amp;&amp; pageItems.Count &lt; pageSize; i++) {
+            pageItems.Add(visible[i]);
+        }
+
+        var payload = new JObject();
+        payload["value"] = pageItems;
+        payload["count"] = pageItems.Count;
+        payload["totalCount"] = totalCount;
+        payload["page"] = page;
+        payload["pageSize"] = pageSize;
+        payload["callerRole"] = role;
+        payload["syntheticData"] = true;
+        payload["disclaimer"] = "SYNTHETIC DEMONSTRATION DATA. All values are fictional.";
+        return payload.ToString(Newtonsoft.Json.Formatting.None);
+    }' />
+    <cache-store-value
+        key='@((string)context.Variables["demoCacheKey"])'
+        value='@((string)context.Variables["demoProductListPayload"])'
+        duration="{{demo-cache-duration-seconds}}"
+        caching-type="internal" />
+    <return-response>
+      <set-status code="200" reason="OK" />
+      <set-header name="Content-Type" exists-action="override">
+        <value>application/json</value>
+      </set-header>
+      <set-header name="X-Correlation-Id" exists-action="override">
+        <value>@((string)context.Variables["demoCorrelationId"])</value>
+      </set-header>
+      <set-header name="X-Api-Version" exists-action="override">
+        <value>@(string.IsNullOrEmpty(context.Api.Version) ? "v1" : context.Api.Version)</value>
+      </set-header>
+      <set-header name="X-Api-Revision" exists-action="override">
+        <value>@(string.IsNullOrEmpty(context.Api.Revision) ? "1" : context.Api.Revision)</value>
+      </set-header>
+      <set-header name="X-Demo-Caller-Role" exists-action="override">
+        <value>@((string)context.Variables["demoCallerRole"])</value>
+      </set-header>
+      <set-header name="X-Demo-Cache" exists-action="override">
+        <value>MISS</value>
+      </set-header>
+      <set-header name="X-Demo-Backend-Path" exists-action="override">
+        <value>@(context.Request.Url.Path)</value>
+      </set-header>
+      <set-header name="X-Demo-Synthetic-Data" exists-action="override">
+        <value>true</value>
+      </set-header>
+      <set-header name="X-Content-Type-Options" exists-action="override">
+        <value>nosniff</value>
+      </set-header>
+      <set-header name="Cache-Control" exists-action="override">
+        <value>no-store</value>
+      </set-header>
+      <set-body>@((string)context.Variables["demoProductListPayload"])</set-body>
+    </return-response>
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

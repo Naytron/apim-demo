@@ -1,0 +1,109 @@
+<fragment>
+  <!--
+      Azure API Management demonstration - shared policy fragment.
+
+      Fragment id: demo-role-authorization
+      Type:        PURE POLICY FRAGMENT. No <policies> wrapper and no <base /> element.
+                   Applied with <include-fragment fragment-id="demo-role-authorization" />.
+      Section:     inbound
+      Requires:    demo-entra-validation must run first so that demoJwt is populated.
+
+      Purpose
+        Turn validated token claims into the authorization facts that every downstream policy
+        uses. Nothing here trusts a request header, a query string, or a request body value.
+
+        demoCallerRole       Highest privileged demonstration role present in the roles claim.
+        demoMaxAccessLevel   Highest synthetic classification level the role may retrieve.
+        demoPartnerOnly      True when the caller may only see partner shared material.
+        demoCallerObjectId   Stable caller identifier used for per caller cache partitioning.
+        demoBaseSearchFilter Mandatory OData filter applied to every Azure AI Search call.
+
+      Role model, matching data\products.json and data\documents.json:
+        ProductAdmin    level 4, all synthetic classifications
+        ProductEditor   level 3, no confidential material
+        Partner.Read    level 2, partner shared material only
+        ReadOnly        level 1, publishable synthetic summaries only
+
+      Classification model, matching data\products.json metadata.roleModel:
+        Public 1, Internal 2, Restricted 3, Confidential 4
+  -->
+  <set-variable name="demoCallerRole" value='@{
+      if (!context.Variables.ContainsKey("demoJwt")) { return string.Empty; }
+      var jwt = (Jwt)context.Variables["demoJwt"];
+      if (jwt == null || jwt.Claims == null || !jwt.Claims.ContainsKey("roles")) { return string.Empty; }
+      var granted = jwt.Claims["roles"];
+      var ordered = new [] { "ProductAdmin", "ProductEditor", "Partner.Read", "ReadOnly" };
+      foreach (var candidate in ordered) {
+          if (granted.Contains(candidate)) { return candidate; }
+      }
+      return string.Empty;
+  }' />
+  <choose>
+    <when condition='@(string.IsNullOrEmpty((string)context.Variables["demoCallerRole"]))'>
+      <!--
+          Defensive backstop. demo-entra-validation already requires the roles claim to carry one
+          of the four accepted values, so a token that reaches this fragment always resolves to a
+          role. The X-Demo-Caller-Role header is deliberately not emitted on this branch, because
+          the published RoleName enumeration has no value for "no role resolved" and a header
+          outside the enumeration would contradict the contract.
+      -->
+      <return-response>
+        <set-status code="403" reason="Forbidden" />
+        <set-header name="Content-Type" exists-action="override">
+          <value>application/json</value>
+        </set-header>
+        <set-header name="X-Correlation-Id" exists-action="override">
+          <value>@(context.Variables.ContainsKey("demoCorrelationId") ? (string)context.Variables["demoCorrelationId"] : context.RequestId.ToString())</value>
+        </set-header>
+        <set-body>@{
+            var error = new JObject();
+            error["code"] = "insufficient_role";
+            error["message"] = "The access token does not carry a demonstration role claim that this API accepts.";
+            error["target"] = context.Operation != null ? context.Operation.Id : context.Api.Name;
+            error["correlationId"] = context.Variables.ContainsKey("demoCorrelationId") ? (string)context.Variables["demoCorrelationId"] : context.RequestId.ToString();
+            error["syntheticData"] = true;
+            var envelope = new JObject();
+            envelope["error"] = error;
+            return envelope.ToString(Newtonsoft.Json.Formatting.None);
+        }</set-body>
+      </return-response>
+    </when>
+  </choose>
+  <set-variable name="demoMaxAccessLevel" value='@{
+      switch ((string)context.Variables["demoCallerRole"]) {
+          case "ProductAdmin": return 4;
+          case "ProductEditor": return 3;
+          case "Partner.Read": return 2;
+          default: return 1;
+      }
+  }' />
+  <set-variable name="demoPartnerOnly" value='@(((string)context.Variables["demoCallerRole"]) == "Partner.Read")' />
+  <set-variable name="demoCallerObjectId" value='@{
+      if (!context.Variables.ContainsKey("demoJwt")) { return "anonymous"; }
+      var jwt = (Jwt)context.Variables["demoJwt"];
+      if (jwt == null || jwt.Claims == null) { return "anonymous"; }
+      foreach (var claimName in new [] { "oid", "http://schemas.microsoft.com/identity/claims/objectidentifier", "sub" }) {
+          if (jwt.Claims.ContainsKey(claimName)) {
+              var values = jwt.Claims[claimName];
+              if (values != null &amp;&amp; values.Length &gt; 0 &amp;&amp; !string.IsNullOrWhiteSpace(values[0])) { return values[0]; }
+          }
+      }
+      return "anonymous";
+  }' />
+  <set-variable name="demoBaseSearchFilter" value='@{
+      var role = (string)context.Variables["demoCallerRole"];
+      var maxLevel = (int)context.Variables["demoMaxAccessLevel"];
+      var partnerOnly = (bool)context.Variables["demoPartnerOnly"];
+      var quote = "&apos;";
+      var clauses = new System.Collections.Generic.List&lt;string&gt;();
+      clauses.Add("syntheticData eq true");
+      clauses.Add("accessLevel le " + maxLevel.ToString());
+      clauses.Add("allowedRoles/any(r: r eq " + quote + role.Replace(quote, quote + quote) + quote + ")");
+      if (partnerOnly) { clauses.Add("partnerShared eq true"); }
+      return string.Join(" and ", clauses);
+  }' />
+  <set-header name="X-Demo-Caller-Role" exists-action="override">
+    <value>@((string)context.Variables["demoCallerRole"])</value>
+  </set-header>
+  <set-header name="Authorization" exists-action="delete" />
+</fragment>
