@@ -82,7 +82,6 @@ boundaries, the claim-derived retrieval design, and the profile comparison.
 
 | Path | Purpose |
 |---|---|
-| [.azure/deployment-plan.md](.azure/deployment-plan.md) | Implementation decisions and validation results |
 | [apis](apis) | OpenAPI contracts for the Products, Document Search, and AI Assistant APIs |
 | [data](data) | Synthetic product and document records, the role model, and the search index definition |
 | [infra](infra) | Bicep entrypoints, modules, and balanced and secure parameter profiles |

@@ -1,7 +1,7 @@
 /*
   Azure API Management demonstration - balanced profile parameters.
 
-  This is the default profile described in .azure\deployment-plan.md. It uses public service
+  This is the default demonstration profile. It uses public service
   endpoints and relies on identity, Azure RBAC, and gateway policy for control. It is the
   profile to use for a 45 minute demonstration.
 
